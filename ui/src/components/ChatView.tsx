@@ -65,20 +65,20 @@ interface ChatViewProps {
   onUnreadTotalChange?: (total: number) => void;
 }
 
-// Format short timestamp: "14:32" for today, or "Nov 4, 14:32"
+// Format short UTC timestamp: "14:32 UTC" for today, or "Nov 4 14:32 UTC"
 function formatMessageTime(isoStr: string | number): string {
   try {
     const d = typeof isoStr === 'number' ? new Date(isoStr) : new Date(isoStr);
     if (isNaN(d.getTime())) return '';
     const now = new Date();
     const isToday =
-      d.getDate() === now.getDate() &&
-      d.getMonth() === now.getMonth() &&
-      d.getFullYear() === now.getFullYear();
+      d.getUTCDate() === now.getUTCDate() &&
+      d.getUTCMonth() === now.getUTCMonth() &&
+      d.getUTCFullYear() === now.getUTCFullYear();
 
-    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const timeStr = `${d.toISOString().slice(11, 16)} UTC`;
     if (isToday) return timeStr;
-    return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${timeStr}`;
+    return `${d.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })} ${timeStr}`;
   } catch {
     return '';
   }
@@ -659,7 +659,7 @@ export function ChatView({
                                 class="cursor-help"
                                 title={`Lifetime expired on ${new Date(
                                   m.expiry_timestamp!
-                                ).toLocaleString()} — retained under station storage quota`}
+                                ).toISOString().replace('T', ' ').slice(0, 19)} UTC — retained under station storage quota`}
                               >
                                 ⏳
                               </span>

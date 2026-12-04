@@ -50,6 +50,20 @@ export interface DecisionAuditEntry {
 
 const API_BASE = '/api/rego_routing/v1';
 
+function formatAuditTimestamp(tsSec: number): { label: string; iso: string } {
+  if (!Number.isFinite(tsSec) || tsSec <= 0) {
+    return { label: '—', iso: '' };
+  }
+  const d = new Date(tsSec * 1000);
+  if (Number.isNaN(d.getTime())) {
+    return { label: '—', iso: '' };
+  }
+  return {
+    label: `${d.toISOString().replace('T', ' ').slice(0, 19)} UTC`,
+    iso: d.toISOString(),
+  };
+}
+
 export function RegoRoutingView() {
   const [blacklist, setBlacklist] = useState<BlacklistEntry[]>([]);
   const [policyStatus, setPolicyStatus] = useState<PolicyStatusResponse | null>(null);
@@ -472,6 +486,7 @@ export function RegoRoutingView() {
           <table class="min-w-full text-xs text-left">
             <thead class="uppercase text-slate-500 border-b dark:border-slate-700">
               <tr>
+                <th class="py-2 pr-3">Time (UTC)</th>
                 <th class="py-2 pr-3">Phase</th>
                 <th class="py-2 pr-3">Action</th>
                 <th class="py-2 pr-3">Source → Dest</th>
@@ -482,22 +497,31 @@ export function RegoRoutingView() {
             <tbody class="divide-y dark:divide-slate-700">
               {decisions.length === 0 ? (
                 <tr>
-                  <td colSpan={5} class="py-4 text-slate-500 italic">
+                  <td colSpan={6} class="py-4 text-slate-500 italic">
                     No Rego evaluations recorded yet.
                   </td>
                 </tr>
               ) : (
-                decisions.map((d) => (
-                  <tr key={d.id}>
-                    <td class="py-2 pr-3 font-mono">{d.phase}</td>
-                    <td class="py-2 pr-3 font-semibold">{d.action}</td>
-                    <td class="py-2 pr-3 font-mono">
-                      {d.source} → {d.destination}
-                    </td>
-                    <td class="py-2 pr-3 font-mono">{d.route_key || d.peer_eid || '—'}</td>
-                    <td class="py-2">{d.reason}</td>
-                  </tr>
-                ))
+                decisions.map((d) => {
+                  const ts = formatAuditTimestamp(d.timestamp);
+                  return (
+                    <tr key={d.id}>
+                      <td
+                        class="py-2 pr-3 font-mono whitespace-nowrap text-slate-600 dark:text-slate-300"
+                        title={ts.iso || undefined}
+                      >
+                        {ts.label}
+                      </td>
+                      <td class="py-2 pr-3 font-mono">{d.phase}</td>
+                      <td class="py-2 pr-3 font-semibold">{d.action}</td>
+                      <td class="py-2 pr-3 font-mono">
+                        {d.source} → {d.destination}
+                      </td>
+                      <td class="py-2 pr-3 font-mono">{d.route_key || d.peer_eid || '—'}</td>
+                      <td class="py-2">{d.reason}</td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

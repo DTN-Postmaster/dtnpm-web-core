@@ -142,12 +142,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
     try {
       const d = new Date(raw);
       if (isNaN(d.getTime())) return raw;
-      return d.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        fractionalSecondDigits: 3,
-      });
+      return `${d.toISOString().slice(11, 23)} UTC`;
     } catch {
       return raw;
     }
@@ -161,7 +156,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
           <div>
             <div class="flex items-center space-x-3">
               <h1 class="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>📟</span> System Log Console
+                <span>📟</span> System Log Console (UTC)
               </h1>
               <div
                 class={`flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${

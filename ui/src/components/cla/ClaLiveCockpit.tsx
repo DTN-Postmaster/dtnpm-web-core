@@ -737,7 +737,7 @@ export function ClaLiveCockpit({
         class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700"
       >
         <summary class="px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 cursor-pointer select-none">
-          Live TNC / Command Console ({consoleLines.length})
+          Live TNC / Command Console ({consoleLines.length}) — UTC
         </summary>
         <div class="px-5 pb-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -798,10 +798,17 @@ export function ClaLiveCockpit({
               .filter((l) => consoleFilter === 'ALL' || l.tag === consoleFilter)
               .map((l) => (
                 <div key={l.id}>
-                  <span class="text-slate-400 mr-1.5">
+                  <span
+                    class="text-slate-400 mr-1.5"
+                    title={
+                      Number.isFinite(l.server_ts_ms)
+                        ? new Date(l.server_ts_ms).toISOString()
+                        : undefined
+                    }
+                  >
                     {Number.isFinite(l.server_ts_ms)
-                      ? new Date(l.server_ts_ms).toISOString().slice(11, 19)
-                      : '--:--:--'}
+                      ? `${new Date(l.server_ts_ms).toISOString().slice(11, 19)}Z`
+                      : '--:--:--Z'}
                   </span>
                   <span class="text-slate-400">[{l.tag}]</span> {l.line}
                 </div>
