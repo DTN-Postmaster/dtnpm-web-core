@@ -42,6 +42,8 @@ pub async fn get_logs(State(state): State<AppState>) -> Json<LogsResponse> {
 #[derive(Debug, Deserialize, Default)]
 pub struct SseParams {
     pub logs: Option<bool>,
+    pub cla_telemetry: Option<bool>,
+    pub cla_console: Option<String>,
 }
 
 /// GET /api/v1/events - Server-Sent Events stream for real-time station and service updates.
@@ -105,7 +107,7 @@ pub async fn sse_events(
         }
     });
 
-    let stream: futures_util::stream::BoxStream<'static, Result<Event, Infallible>> =
+    let mut stream: futures_util::stream::BoxStream<'static, Result<Event, Infallible>> =
         if params.logs.unwrap_or(false) {
             let log_rx = state.log_buffer.subscribe();
             let log_stream = BroadcastStream::new(log_rx).filter_map(|res| async move {
@@ -121,6 +123,39 @@ pub async fn sse_events(
         } else {
             business_stream.boxed()
         };
+
+    if params.cla_telemetry.unwrap_or(false) {
+        let telemetry_rx = state.cla_manager.subscribe_telemetry().await;
+        let tick_stream = BroadcastStream::new(telemetry_rx).filter_map(|res| async move {
+            match res {
+                Ok(clas) => {
+                    let payload = serde_json::json!({
+                        "server_ts_ms": dtnpm_core::cla_supervisor::now_epoch_ms(),
+                        "clas": clas,
+                    });
+                    let data = serde_json::to_string(&payload).unwrap_or_default();
+                    Some(Ok(Event::default().event("cla_telemetry").data(data)))
+                }
+                Err(_) => None,
+            }
+        });
+        stream = futures_util::stream::select(stream, tick_stream).boxed();
+    }
+
+    if let Some(ref cla_name) = params.cla_console
+        && let Some(console_rx) = state.cla_manager.subscribe_console(cla_name).await
+    {
+        let console_stream = BroadcastStream::new(console_rx).filter_map(|res| async move {
+            match res {
+                Ok(entry) => {
+                    let data = serde_json::to_string(&entry).unwrap_or_default();
+                    Some(Ok(Event::default().event("cla_console_line").data(data)))
+                }
+                Err(_) => None,
+            }
+        });
+        stream = futures_util::stream::select(stream, console_stream).boxed();
+    }
 
     let combined = stream::once(async move { Ok(initial_event) }).chain(stream);
 

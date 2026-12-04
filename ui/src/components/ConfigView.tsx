@@ -1,8 +1,11 @@
 import { h } from 'preact';
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { BundlesView } from './BundlesView';
 import { LogsView, LogRecord } from './LogsView';
 import { RegoRoutingView } from './RegoRoutingView';
+import { MultiClaDashboard } from './cla/MultiClaDashboard';
+import { ClaDetailView, ClaDetailTab } from './cla/ClaDetailView';
+import { ClaConsoleEntry, ClaTelemetryItem } from './cla/types';
 
 export type StationSubTab = 'radio' | 'routes' | 'rego_routing' | 'security' | 'bundles' | 'logs' | 'advanced';
 
@@ -77,6 +80,14 @@ interface ConfigViewProps {
   sseStatus?: 'connected' | 'disconnected' | 'connecting';
   canManageAdmin?: boolean;
   enabledModules?: string[];
+  selectedClaName?: string | null;
+  selectedClaTab?: ClaDetailTab;
+  onSelectCla?: (name: string | null, tab?: ClaDetailTab) => void;
+  claTelemetryMap?: Record<string, ClaTelemetryItem>;
+  lastTelemetryClientMs?: number | null;
+  lastTelemetryMsByCla?: Record<string, number>;
+  subscribeClaConsole?: (cb: (entry: ClaConsoleEntry) => void) => () => void;
+  claRefreshTick?: number;
 }
 
 export function ConfigView({
@@ -93,7 +104,28 @@ export function ConfigView({
   sseStatus,
   canManageAdmin = true,
   enabledModules,
+  selectedClaName = null,
+  selectedClaTab = 'live',
+  onSelectCla,
+  claTelemetryMap = {},
+  lastTelemetryClientMs = null,
+  lastTelemetryMsByCla = {},
+  subscribeClaConsole,
+  claRefreshTick = 0,
 }: ConfigViewProps) {
+  const timeoutsRef = useRef<number[]>([]);
+  useEffect(() => {
+    return () => {
+      for (const id of timeoutsRef.current) {
+        window.clearTimeout(id);
+      }
+      timeoutsRef.current = [];
+    };
+  }, []);
+  const scheduleTimeout = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timeoutsRef.current.push(id);
+  };
   const [internalSubTab, setInternalSubTab] = useState<StationSubTab>('radio');
   const currentSubTab = activeSubTab || internalSubTab;
 
@@ -363,7 +395,7 @@ export function ConfigView({
           success: true,
           text: `Successfully connected to peer ${peerStr}`,
         });
-        setTimeout(() => setConnectMessage(null), 5000);
+        scheduleTimeout(() => setConnectMessage(null), 5000);
       } else {
         setConnectMessage({
           claName,
@@ -417,7 +449,7 @@ export function ConfigView({
         setNewNextHop('');
         setShowAddRouteForm(false);
         await fetchRoutes();
-        setTimeout(() => setRouteMessage(null), 5000);
+        scheduleTimeout(() => setRouteMessage(null), 5000);
       } else {
         setRouteMessage({
           success: false,
@@ -452,7 +484,7 @@ export function ConfigView({
           text: `Route '${pattern}' removed from BPA RIB and config`,
         });
         await fetchRoutes();
-        setTimeout(() => setRouteMessage(null), 5000);
+        scheduleTimeout(() => setRouteMessage(null), 5000);
       } else {
         setRouteMessage({
           success: false,
@@ -477,7 +509,7 @@ export function ConfigView({
     );
   }
 
-  if (error) {
+  if (error && !config) {
     return (
       <div class="p-6 max-w-4xl mx-auto">
         <div class="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl p-4 text-red-800 dark:text-red-200">
@@ -573,6 +605,23 @@ export function ConfigView({
 
       {/* SUB-TAB 1: LINKS & RADIO */}
       {currentSubTab === 'radio' && (
+        selectedClaName ? (
+          <ClaDetailView
+            key={selectedClaName}
+            claName={selectedClaName}
+            isNew={selectedClaName === 'new'}
+            activeTab={selectedClaTab}
+            onTabChange={(tab) => onSelectCla?.(selectedClaName, tab)}
+            onBack={() => onSelectCla?.(null)}
+            liveTelemetry={claTelemetryMap[selectedClaName] || null}
+            lastTelemetryClientMs={lastTelemetryMsByCla[selectedClaName] ?? lastTelemetryClientMs}
+            subscribeClaConsole={subscribeClaConsole}
+            claRefreshTick={claRefreshTick}
+            sseStatus={sseStatus || 'connecting'}
+            canManageAdmin={canManageAdmin}
+            onConfigChanged={onRefresh}
+          />
+        ) : (
         <>
           {/* Top 3 Cards Grid */}
           <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -698,149 +747,22 @@ export function ConfigView({
         )}
       </div>
 
-      {/* Convergence Layer Adapters Card */}
-      <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700">
-        <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-4 mb-4">
-          <div class="flex items-center space-x-2">
-            <span class="text-lg">📡</span>
-            <h3 class="text-base font-bold text-slate-900 dark:text-white">
-              Convergence Layer Adapters (CLAs)
-            </h3>
-          </div>
-          <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-            {config.clas.length} configured
-          </span>
-        </div>
-
-        {config.clas.length === 0 ? (
-          <p class="text-sm text-slate-500 dark:text-slate-400 italic">No CLAs configured.</p>
-        ) : (
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {config.clas.map((cla) => (
-              <div class="border border-slate-200 dark:border-slate-700 rounded-xl p-4 bg-slate-50/50 dark:bg-slate-800/50 hover:border-emerald-500/50 transition">
-                <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm text-slate-900 dark:text-white font-mono">
-                    {cla.name}
-                  </span>
-                  <span class="px-2 py-0.5 text-xs rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-semibold uppercase">
-                    {cla.type}
-                  </span>
-                </div>
-
-                <div class="mt-3 text-xs space-y-1 font-mono text-slate-600 dark:text-slate-300">
-                  {cla['control-addr'] && (
-                    <div>Control Port: <span class="text-emerald-600 dark:text-emerald-400">{cla['control-addr']}</span></div>
-                  )}
-                  {cla['data-addr'] && (
-                    <div>Data Port: <span class="text-emerald-600 dark:text-emerald-400">{cla['data-addr']}</span></div>
-                  )}
-                  {cla.bandwidth && (
-                    <div>Bandwidth: {cla.bandwidth} Hz</div>
-                  )}
-                  {cla.address && (
-                    <div>Bind Address: {cla.address}</div>
-                  )}
-                  {cla['engine-id'] && (
-                    <div>LTP Engine ID: {cla['engine-id']}</div>
-                  )}
-                </div>
-
-                {/* Peers list */}
-                {cla.peers && cla.peers.length > 0 && (
-                  <div class="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 text-xs">
-                    <span class="text-slate-400 font-medium">Configured Peers:</span>
-
-                    {connectMessage && connectMessage.claName === cla.name && (
-                      <div
-                        class={`mt-2 p-2.5 rounded-lg text-xs font-medium border flex items-center justify-between ${
-                          connectMessage.success
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                            : 'bg-red-50 dark:bg-red-950/60 border-red-300 dark:border-red-800 text-red-800 dark:text-red-300'
-                        }`}
-                      >
-                        <span>{connectMessage.success ? '✓' : '⚠️'} {connectMessage.text}</span>
-                        <button
-                          onClick={() => setConnectMessage(null)}
-                          class="text-xs hover:underline ml-2 cursor-pointer"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    )}
-
-                    <div class="mt-1.5 space-y-2">
-                      {cla.peers.map((peer: any) => {
-                        const peerTarget =
-                          typeof peer === 'string'
-                            ? peer
-                            : peer.address || peer.callsign || peer['node-id'] || '';
-                        const isConnecting = connectingPeer === peerTarget;
-                        const statusObj = peerStatuses[peerTarget] || (typeof peer === 'string' ? peerStatuses[peer] : undefined);
-                        const status = statusObj?.status || 'disconnected';
-
-                        return (
-                          <div class="bg-white dark:bg-slate-900/80 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700/80">
-                            <div class="flex items-center justify-between font-mono font-semibold">
-                              <div class="flex items-center space-x-2">
-                                <span class="text-slate-800 dark:text-slate-200">
-                                  {peer.callsign || peer}
-                                </span>
-                                {peer['node-id'] && (
-                                  <span class="text-emerald-600 dark:text-emerald-400 text-[11px]">
-                                    {peer['node-id']}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div class="flex items-center space-x-2">
-                                {/* Peer Connection Status Badge */}
-                                <span
-                                  class={`px-2 py-0.5 text-[11px] font-semibold rounded-md flex items-center gap-1 border ${
-                                    status === 'connected'
-                                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                                      : status === 'connecting'
-                                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800'
-                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700'
-                                  }`}
-                                >
-                                  <span>{status === 'connected' ? '🟢' : status === 'connecting' ? '🟡' : '🔴'}</span>
-                                  <span class="capitalize">{status}</span>
-                                </span>
-
-                                {/* Manual Connect Button */}
-                                {canManageAdmin && (
-                                  <button
-                                    onClick={() => handleForceConnect(cla.name, peerTarget)}
-                                    disabled={isConnecting}
-                                    title={`Force connection to peer ${peerTarget}`}
-                                    class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/80 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                                  >
-                                    <span>{isConnecting ? '⏳' : '✋'}</span>
-                                    <span>{isConnecting ? 'Connecting...' : 'Connect'}</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                            {peer.schedule && (
-                              <div class="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                                <span>⏱️ Schedule:</span>
-                                <span class="font-mono bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-emerald-600 dark:text-emerald-300">
-                                  {peer.schedule.cron || peer.schedule.type} ({peer.schedule.duration || 'no duration'})
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      {/* Convergence Layer Adapters: Multi-CLA Supervision Dashboard */}
+      <MultiClaDashboard
+        fallbackClas={config.clas}
+        peerStatuses={peerStatuses}
+        telemetryByCla={claTelemetryMap}
+        refreshTick={claRefreshTick}
+        canManageAdmin={canManageAdmin}
+        onOpenCla={(name, tab) => onSelectCla?.(name, tab)}
+        onNewCla={() => onSelectCla?.('new', 'config')}
+        onForceConnectPeer={handleForceConnect}
+        connectingPeer={connectingPeer}
+        connectMessage={connectMessage}
+        onDismissConnectMessage={() => setConnectMessage(null)}
+      />
       </>
+      )
       )}
 
       {/* SUB-TAB 2: ROUTING (RIB) */}

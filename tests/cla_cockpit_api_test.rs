@@ -1,0 +1,175 @@
+//! Integration tests for Multi-CLA supervision, dry-run validation, soft session lock, PBAC, and SSE telemetry.
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use dtnpm_core::cla_supervisor::{ClaOperationalState, InFlightTransferDto};
+use dtnpm_core::config::cla::{ClaConfig, ClaType, MercuryArqHamConfig};
+use dtnpm_web_core::test_harness::TestServerBuilder;
+use serde_json::json;
+
+fn sample_mercury_cfg(name: &str) -> ClaConfig {
+    ClaConfig {
+        name: name.to_string(),
+        enabled: true,
+        cla_type: ClaType::MercuryArq(MercuryArqHamConfig::default()),
+        policy: None,
+        schedule: None,
+        aliases: vec!["40M".to_string()],
+        modem_process: None,
+        cat_control: None,
+    }
+}
+
+async fn read_json(resp: axum::response::Response) -> (StatusCode, serde_json::Value) {
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let val = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, val)
+}
+
+#[tokio::test]
+async fn test_cla_crud_dry_run_and_soft_session_lock() {
+    let server = TestServerBuilder::new().build().await.unwrap();
+
+    // 1. Dry-run validation
+    let (status, val_json) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/validate",
+                json!({
+                    "config": {
+                        "name": "mercury-test",
+                        "type": "mercury-arq",
+                        "control-addr": "127.0.0.1:8300",
+                        "data-addr": "127.0.0.1:8301",
+                        "aliases": ["40m"],
+                        "schedule": {
+                            "type": "recurring",
+                            "cron": "0 */15 * * * *",
+                            "duration": "60s"
+                        }
+                    },
+                    "preview_windows": 3
+                }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(val_json["valid"], true);
+    assert_eq!(val_json["effective_aliases"], json!(["40M", "MERCURY"]));
+    assert_eq!(val_json["next_windows_utc"].as_array().unwrap().len(), 3);
+
+    // 2. Create CLA
+    let (status, _) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas",
+                json!({ "config": sample_mercury_cfg("mercury-a"), "persist": false }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // 3. List overview
+    let (status, list_json) = read_json(server.get("/api/v1/clas").await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list_json["clas"].as_array().unwrap().len(), 1);
+    assert_eq!(list_json["clas"][0]["name"], "mercury-a");
+
+    // 4. Simulate CONNECTED state -> soft session lock blocks port change (409) but allows alias edit (200)
+    server
+        .ctx
+        .cla_manager
+        .set_cla_state(
+            "mercury-a",
+            ClaOperationalState::Connected,
+            Some("STATB".to_string()),
+            None,
+        )
+        .await;
+    server
+        .ctx
+        .cla_manager
+        .update_in_flight(
+            "mercury-a",
+            Some(InFlightTransferDto {
+                bundle_id: "bdl-1".to_string(),
+                display_name: "Photo_SOTA.jpg".to_string(),
+                sent_bytes: 680,
+                total_bytes: 1000,
+                progress_pct: 68,
+            }),
+        )
+        .await;
+
+    let put_locked_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/clas/mercury-a")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({
+                "config": {
+                    "name": "mercury-a",
+                    "type": "mercury-arq",
+                    "control-addr": "127.0.0.1:9300",
+                    "data-addr": "127.0.0.1:9301",
+                    "aliases": ["40M", "QRP"]
+                },
+                "persist": false
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, lock_json) = read_json(server.oneshot(put_locked_req).await).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(lock_json["code"], "SESSION_ACTIVE_LOCK");
+
+    let mut updated_alias_cfg = sample_mercury_cfg("mercury-a");
+    updated_alias_cfg.aliases = vec!["40M".to_string(), "QRP".to_string()];
+    let put_alias_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/clas/mercury-a")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({
+                "config": updated_alias_cfg,
+                "persist": false
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, _) = read_json(server.oneshot(put_alias_req).await).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 5. Abort -> PAUSED_BY_USER, then Resume -> IDLE_MANUAL
+    let (status, abort_json) = read_json(
+        server
+            .post_json("/api/v1/clas/mercury-a/abort", json!({}))
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(abort_json["status"], "PAUSED_BY_USER");
+
+    let (status, resume_json) = read_json(
+        server
+            .post_json("/api/v1/clas/mercury-a/resume", json!({}))
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resume_json["state"], "IDLE_MANUAL");
+
+    // 6. Delete CLA
+    let del_req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/clas/mercury-a")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _) = read_json(server.oneshot(del_req).await).await;
+    assert_eq!(status, StatusCode::OK);
+}

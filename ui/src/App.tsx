@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { Navbar, NavTabId } from './components/Navbar';
 import { LoginModal, AuthState } from './components/LoginModal';
 import { ConfigView, StationConfig, ActiveService, StationSubTab } from './components/ConfigView';
+import { ClaConsoleEntry, ClaTelemetryItem } from './components/cla/types';
+import { ClaDetailTab } from './components/cla/ClaDetailView';
 import { SendBundleView } from './components/SendBundleView';
 import { ChatView, ChatMessage } from './components/ChatView';
 import { FilesView } from './components/FilesView';
@@ -28,6 +30,8 @@ import {
 function parseHash(hash: string): {
   tab: NavTabId;
   stationSubTab?: StationSubTab;
+  claName?: string | null;
+  claTab?: ClaDetailTab;
   fileId: string | null;
   destination: string | null;
 } {
@@ -62,15 +66,37 @@ function parseHash(hash: string): {
     const rawSub = segments[1] === 'rego' ? 'rego_routing' : segments[1];
     const sub = rawSub as StationSubTab;
     const stationSubTab: StationSubTab = validSubTabs.includes(sub) ? sub : 'radio';
-    return { tab: 'station', stationSubTab, fileId: null, destination };
+    let claName: string | null = null;
+    let claTab: ClaDetailTab = 'live';
+    if (stationSubTab === 'radio' && segments[2]) {
+      claName = decodeURIComponent(segments[2]);
+      if (segments[3] === 'config' || segments[3] === 'peers' || segments[3] === 'live') {
+        claTab = segments[3];
+      }
+    }
+    return { tab: 'station', stationSubTab, claName, claTab, fileId: null, destination };
   }
-  return { tab: 'station', stationSubTab: 'radio', fileId: null, destination };
+  return { tab: 'station', stationSubTab: 'radio', claName: null, claTab: 'live', fileId: null, destination };
 }
 
 export function App() {
   const initialNav = parseHash(window.location.hash);
   const [activeTab, setActiveTab] = useState<NavTabId>(initialNav.tab);
   const [stationSubTab, setStationSubTab] = useState<StationSubTab>(initialNav.stationSubTab || 'radio');
+  const [selectedClaName, setSelectedClaName] = useState<string | null>(initialNav.claName || null);
+  const [selectedClaTab, setSelectedClaTab] = useState<ClaDetailTab>(initialNav.claTab || 'live');
+  const [claTelemetryMap, setClaTelemetryMap] = useState<Record<string, ClaTelemetryItem>>({});
+  const [lastTelemetryClientMs, setLastTelemetryClientMs] = useState<number | null>(null);
+  const [lastTelemetryMsByCla, setLastTelemetryMsByCla] = useState<Record<string, number>>({});
+  const consoleListenersRef = useRef<Set<(entry: ClaConsoleEntry) => void>>(new Set());
+  const subscribeClaConsole = useRef((cb: (entry: ClaConsoleEntry) => void) => {
+    consoleListenersRef.current.add(cb);
+    return () => {
+      consoleListenersRef.current.delete(cb);
+    };
+  }).current;
+  const [claRefreshTick, setClaRefreshTick] = useState(0);
+  const [sseReconnectTick, setSseReconnectTick] = useState(0);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(initialNav.fileId);
   const [sendDestination, setSendDestination] = useState<string | null>(initialNav.destination);
 
@@ -163,6 +189,10 @@ export function App() {
       if (nav.stationSubTab) {
         setStationSubTab(nav.stationSubTab);
       }
+      setSelectedClaName(nav.claName || null);
+      if (nav.claTab) {
+        setSelectedClaTab(nav.claTab);
+      }
       setSelectedFileId(nav.fileId);
       if (nav.destination) {
         setSendDestination(nav.destination);
@@ -238,6 +268,7 @@ export function App() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setConfig(data);
+      setError(null);
     } catch (err: any) {
       setError(err.message || 'Failed to fetch config');
     }
@@ -365,8 +396,23 @@ export function App() {
       return;
     }
     let es: EventSource | null = null;
+    let reconnectTimer: number | null = null;
     try {
-      const sseUrl = activeTab === 'logs' ? '/api/v1/events?logs=true' : '/api/v1/events';
+      const qs = new URLSearchParams();
+      if (activeTab === 'station' && stationSubTab === 'logs') {
+        qs.set('logs', 'true');
+      }
+      if (activeTab === 'station' && stationSubTab === 'radio') {
+        qs.set('cla_telemetry', 'true');
+        if (selectedClaName && selectedClaName !== 'new' && selectedClaTab === 'live') {
+          qs.set('cla_console', selectedClaName);
+        }
+      } else {
+        setLastTelemetryClientMs(null);
+        setLastTelemetryMsByCla({});
+      }
+      const queryStr = qs.toString();
+      const sseUrl = queryStr ? `/api/v1/events?${queryStr}` : '/api/v1/events';
       setSseStatus('connecting');
       es = new EventSource(sseUrl);
 
@@ -376,6 +422,11 @@ export function App() {
 
       es.onerror = () => {
         setSseStatus('disconnected');
+        if (es && es.readyState === EventSource.CLOSED && reconnectTimer === null) {
+          reconnectTimer = window.setTimeout(() => {
+            setSseReconnectTick((t) => t + 1);
+          }, 3000);
+        }
       };
 
       es.addEventListener('services_update', (e) => {
@@ -427,10 +478,47 @@ export function App() {
 
       es.addEventListener('cla_state_changed', () => {
         fetchConfig();
+        setClaRefreshTick((t) => t + 1);
+      });
+
+      es.addEventListener('cla_console_line', (e) => {
+        try {
+          const entry: ClaConsoleEntry = JSON.parse(e.data);
+          if (entry?.cla) {
+            for (const cb of consoleListenersRef.current) {
+              cb(entry);
+            }
+          }
+        } catch (err) {
+          console.error('Failed to parse cla_console_line event', err);
+        }
+      });
+
+      es.addEventListener('cla_telemetry', (e) => {
+        try {
+          const payload = JSON.parse(e.data);
+          if (Array.isArray(payload?.clas)) {
+            const now = Date.now();
+            const next: Record<string, ClaTelemetryItem> = {};
+            const nextMs: Record<string, number> = {};
+            for (const item of payload.clas) {
+              if (item?.name) {
+                next[item.name] = item;
+                nextMs[item.name] = now;
+              }
+            }
+            setClaTelemetryMap(next);
+            setLastTelemetryClientMs(now);
+            setLastTelemetryMsByCla((prev) => ({ ...prev, ...nextMs }));
+          }
+        } catch (err) {
+          console.error('Failed to parse cla_telemetry event', err);
+        }
       });
 
       es.addEventListener('contact_window', () => {
         fetchConfig();
+        setClaRefreshTick((t) => t + 1);
       });
 
       es.addEventListener('log_entry', (e) => {
@@ -447,11 +535,23 @@ export function App() {
     }
 
     return () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
       if (es) {
         es.close();
       }
     };
-  }, [activeTab, authChecked, authState?.auth_mode, authState?.authenticated]);
+  }, [
+    activeTab,
+    stationSubTab,
+    selectedClaName,
+    selectedClaTab,
+    authChecked,
+    authState?.auth_mode,
+    authState?.authenticated,
+    sseReconnectTick,
+  ]);
 
   // Collect known peer candidates from config safely
   const peerSuggestions: string[] = Array.from(
@@ -463,9 +563,11 @@ export function App() {
             if (typeof p === 'string') list.push(p);
             else if (p && typeof p === 'object') {
               if (p.callsign) list.push(p.callsign);
-              if (p.node_id) list.push(p.node_id);
+              if (p['node-id'] || p.node_id) list.push(p['node-id'] || p.node_id);
             }
           }
+        } else if (c.peers && typeof c.peers === 'object') {
+          list.push(...Object.keys(c.peers));
         }
         if (typeof c.connect === 'string') {
           list.push(c.connect);
@@ -584,6 +686,20 @@ export function App() {
             sseStatus={sseStatus}
             canManageAdmin={authState?.capabilities?.can_manage_clas ?? true}
             enabledModules={enabledModules}
+            selectedClaName={selectedClaName}
+            selectedClaTab={selectedClaTab}
+            onSelectCla={(name, tab) => {
+              setSelectedClaName(name);
+              setSelectedClaTab(tab || 'live');
+              window.location.hash = name
+                ? `#/station/radio/${encodeURIComponent(name)}/${tab || 'live'}`
+                : '#/station/radio';
+            }}
+            claTelemetryMap={claTelemetryMap}
+            lastTelemetryClientMs={lastTelemetryClientMs}
+            lastTelemetryMsByCla={lastTelemetryMsByCla}
+            subscribeClaConsole={subscribeClaConsole}
+            claRefreshTick={claRefreshTick}
           />
         ) : activeTab === 'chat' ? (
           <ChatView

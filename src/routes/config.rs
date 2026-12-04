@@ -11,6 +11,12 @@ use crate::ModuleContext as AppState;
 /// Handles `GET /api/v1/config`.
 pub async fn get_config(State(state): State<AppState>) -> impl IntoResponse {
     let config = &state.config;
+    let live_clas = state.cla_manager.current_clas_config().await;
+    let clas = if state.cla_manager.is_initialized() {
+        &live_clas
+    } else {
+        &config.clas
+    };
 
     let response = json!({
         "status": "ok",
@@ -37,7 +43,7 @@ pub async fn get_config(State(state): State<AppState>) -> impl IntoResponse {
             "address": w.address.to_string(),
             "static_dir": w.static_dir,
         })),
-        "clas": config.clas,
+        "clas": clas,
         "routes": config.routes,
     });
 

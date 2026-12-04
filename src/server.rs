@@ -113,8 +113,54 @@ pub fn create_router(ctx: ModuleContext, modules: Vec<Arc<dyn WebModule>>) -> Ro
             "/bundles/payload",
             get(routes::bundles::get_bundle_payload_handler),
         )
+        .route(
+            "/clas",
+            get(routes::clas::list_clas_overview).post(routes::clas::create_cla),
+        )
         .route("/clas/connect", post(routes::clas::connect_peer_handler))
         .route("/clas/status", get(routes::clas::get_peer_statuses))
+        .route("/clas/validate", post(routes::clas::validate_cla_dry_run))
+        .route(
+            "/clas/discover/mdns",
+            post(routes::clas::discover_mdns_handler),
+        )
+        .route("/clas/probe/tcp", post(routes::clas::probe_tcp_handler))
+        .route("/clas/probe/cat", post(routes::clas::probe_cat_handler))
+        .route(
+            "/clas/{name}",
+            get(routes::clas::get_cla_detail)
+                .put(routes::clas::update_cla)
+                .delete(routes::clas::delete_cla),
+        )
+        .route(
+            "/clas/{name}/enable",
+            post(routes::clas::resume_cla_handler),
+        )
+        .route(
+            "/clas/{name}/disable",
+            post(routes::clas::disable_cla_handler),
+        )
+        .route(
+            "/clas/{name}/open-window",
+            post(routes::clas::open_window_handler),
+        )
+        .route("/clas/{name}/abort", post(routes::clas::abort_cla_handler))
+        .route(
+            "/clas/{name}/resume",
+            post(routes::clas::resume_cla_handler),
+        )
+        .route(
+            "/clas/{name}/restart-modem",
+            post(routes::clas::restart_modem_handler),
+        )
+        .route(
+            "/clas/{name}/hardware",
+            post(routes::clas::apply_hardware_handler),
+        )
+        .route(
+            "/clas/{name}/raw-command",
+            post(routes::clas::raw_command_handler),
+        )
         .route(
             "/routes",
             get(routes::static_routes::list_routes)

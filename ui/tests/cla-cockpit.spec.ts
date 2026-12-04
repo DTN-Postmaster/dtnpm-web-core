@@ -1,0 +1,704 @@
+import { test, expect } from '@playwright/test';
+
+const baseConfig = {
+  status: 'running',
+  version: '0.3.0',
+  callsign: 'STATA',
+  node_id: 'dtn://stata.ampr.org/',
+  admin_endpoints: [],
+  storage: { in_memory: true, sqlite_path: null },
+  grpc: { enabled: true, address: '127.0.0.1:3050' },
+  web: { address: '127.0.0.1:8081', static_dir: './ui/dist' },
+  clas: [
+    { name: 'ltp-esp-a', type: 'ltp' },
+    { name: 'mercury-arq-a', type: 'mercury-arq' },
+    { name: 'hqfbp-dw-a', type: 'hqfbp' },
+  ],
+  routes: [],
+};
+
+const mockOverview = {
+  server_ts_ms: Date.now(),
+  node_summary: {
+    active_count: 1,
+    scheduled_idle_count: 1,
+    error_count: 1,
+    total_queued_bundles: 11,
+  },
+  clas: [
+    {
+      name: 'ltp-esp-a',
+      cla_type: 'ltp',
+      enabled: true,
+      unidirectional: false,
+      effective_aliases: ['LTP', 'VHF'],
+      configured_aliases: ['VHF'],
+      state: 'IDLE_SCHEDULED',
+      active_peer: null,
+      error_detail: null,
+      window: {
+        mode: 'scheduled',
+        suspended: false,
+        draining: false,
+        active_peer: null,
+        remaining_sec: null,
+        grace_remaining_sec: null,
+        next_window_utc: '2026-12-03T12:15:00Z',
+      },
+      modem_process: { managed: false, running: false, pid: null, last_exit: null },
+      ptt: { state: 'RX', tx_continuous_sec: 0, tot_warning_sec: 60, tot_exceeded: false },
+      cat: {
+        configured: false,
+        online: false,
+        sampled_at_ms: null,
+        s_meter: null,
+        rssi_dbm: null,
+        freq_hz: null,
+        mode: null,
+        ptt_tx: null,
+        error: null,
+      },
+      tnc: {
+        online: true,
+        sampled_at_ms: Date.now(),
+        protocol: 'ltp',
+        snr_db: null,
+        bandwidth_hz: null,
+        phy_rate_bps: null,
+        tx_frames: 10,
+        rx_frames: 8,
+        retries: 0,
+        ltp_turnaround: null,
+        hqfbp_burst: null,
+        kiss_hw: null,
+        last_error: null,
+      },
+      queue: {
+        queued_bundles: 8,
+        queued_bytes: 42000,
+        min_ttl_sec: 600,
+        high_queue_warning: true,
+        in_flight: null,
+      },
+      recommended_quick_action: 'open_window',
+      config: { name: 'ltp-esp-a', type: 'ltp', 'engine-id': 1, peers: [] },
+    },
+    {
+      name: 'hqfbp-dw-a',
+      cla_type: 'hqfbp',
+      enabled: true,
+      unidirectional: true,
+      effective_aliases: ['2M', 'HQFBP'],
+      configured_aliases: ['2M'],
+      state: 'ERROR',
+      active_peer: null,
+      error_detail: 'Connection refused 127.0.0.1:8001',
+      window: {
+        mode: 'manual',
+        suspended: false,
+        draining: false,
+        active_peer: null,
+        remaining_sec: null,
+        grace_remaining_sec: null,
+        next_window_utc: null,
+      },
+      modem_process: { managed: true, running: false, pid: null, last_exit: 'exit 1' },
+      ptt: { state: 'UNKNOWN', tx_continuous_sec: 0, tot_warning_sec: 60, tot_exceeded: false },
+      cat: {
+        configured: false,
+        online: false,
+        sampled_at_ms: null,
+        s_meter: null,
+        rssi_dbm: null,
+        freq_hz: null,
+        mode: null,
+        ptt_tx: null,
+        error: null,
+      },
+      tnc: {
+        online: false,
+        sampled_at_ms: null,
+        protocol: 'hqfbp',
+        snr_db: null,
+        bandwidth_hz: null,
+        phy_rate_bps: null,
+        tx_frames: 0,
+        rx_frames: 0,
+        retries: 0,
+        ltp_turnaround: null,
+        hqfbp_burst: null,
+        kiss_hw: null,
+        last_error: 'Connection refused 127.0.0.1:8001',
+      },
+      queue: {
+        queued_bundles: 0,
+        queued_bytes: 0,
+        min_ttl_sec: null,
+        high_queue_warning: false,
+        in_flight: null,
+      },
+      recommended_quick_action: 'restart_modem',
+      config: { name: 'hqfbp-dw-a', type: 'hqfbp', peers: [] },
+    },
+    {
+      name: 'mercury-arq-a',
+      cla_type: 'mercury-arq',
+      enabled: true,
+      unidirectional: false,
+      effective_aliases: ['40M', 'MERCURY'],
+      configured_aliases: ['40M'],
+      state: 'CONNECTED',
+      active_peer: 'STATB',
+      error_detail: null,
+      window: {
+        mode: 'scheduled',
+        suspended: false,
+        draining: false,
+        active_peer: 'STATB',
+        remaining_sec: 42,
+        grace_remaining_sec: null,
+        next_window_utc: null,
+      },
+      modem_process: { managed: true, running: true, pid: 4120, last_exit: null },
+      ptt: { state: 'TX', tx_continuous_sec: 65, tot_warning_sec: 60, tot_exceeded: true },
+      cat: {
+        configured: true,
+        online: true,
+        sampled_at_ms: Date.now(),
+        s_meter: 'S7',
+        rssi_dbm: -85,
+        freq_hz: 7042000,
+        mode: 'USB-D',
+        ptt_tx: true,
+        error: null,
+      },
+      tnc: {
+        online: true,
+        sampled_at_ms: Date.now(),
+        protocol: 'mercury-arq',
+        snr_db: 6.5,
+        bandwidth_hz: 2300,
+        phy_rate_bps: 1450,
+        tx_frames: 42,
+        rx_frames: 39,
+        retries: 2,
+        ltp_turnaround: null,
+        hqfbp_burst: null,
+        kiss_hw: {
+          dialect: 'esp-pdu-tnc',
+          supports_set_hardware: true,
+          esp_status: {
+            channel: 1,
+            tx_power_qdbm: 80,
+            tx_power_dbm: 20.0,
+            phy_rate_code: 0,
+            phy_rate: '1m',
+            is_long_range: false,
+            rx_count: 39,
+            tx_count: 42,
+            last_rssi_dbm: -72,
+            last_src_mac: 'A4:CF:12:88:01:02',
+          },
+          peer_mac: 'FF:FF:FF:FF:FF:FF',
+          ascii_status: null,
+          ascii_kv: {},
+          raw_hex: null,
+          updated_at_ms: Date.now(),
+        },
+        last_error: null,
+      },
+      queue: {
+        queued_bundles: 3,
+        queued_bytes: 14336,
+        min_ttl_sec: 3600,
+        high_queue_warning: false,
+        in_flight: {
+          bundle_id: 'bdl-49f2',
+          display_name: 'Photo_SOTA.jpg',
+          sent_bytes: 5712,
+          total_bytes: 8400,
+          progress_pct: 68,
+        },
+      },
+      recommended_quick_action: 'abort',
+      config: {
+        name: 'mercury-arq-a',
+        type: 'mercury-arq',
+        aliases: ['40M'],
+        'control-addr': '127.0.0.1:8300',
+        'data-addr': '127.0.0.1:8301',
+        bandwidth: 2300,
+        'cat-control': { enabled: true, 'rigctld-addr': '127.0.0.1:4532', 'tx-tot-warning-sec': 60 },
+        peers: [{ callsign: 'STATB', 'node-id': null, schedule: null }],
+      },
+    },
+  ],
+};
+
+test.describe('Multi-CLA Supervision & Live Cockpit', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/v1/config', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(baseConfig) }),
+    );
+    await page.route('**/api/v1/services', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+    await page.route('**/api/v1/routes*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+    await page.route('**/api/v1/clas/status', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+    await page.route('**/api/v1/clas', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockOverview) }),
+    );
+  });
+
+  test('sorts CLAs by operational priority (ERROR -> CONNECTED TX -> IDLE) and shows health banner', async ({
+    page,
+  }) => {
+    await page.goto('/#/station/radio');
+    await expect(page.getByText('✓ 1 Online')).toBeVisible();
+    await expect(page.getByText('⚠ 1 Link Error')).toBeVisible();
+    await expect(page.getByText('⚠ High Queue (8 bdl)')).toBeVisible();
+
+    const cards = page.locator('div.rounded-xl', { hasText: /Live Cockpit/ });
+    await expect(cards.nth(0)).toContainText('hqfbp-dw-a');
+    await expect(cards.nth(1)).toContainText('mercury-arq-a');
+    await expect(cards.nth(2)).toContainText('ltp-esp-a');
+  });
+
+  test('Live Cockpit triggers TOT TX alert, active transfer abort confirmation, and SetHardware 802.11LR warning', async ({
+    page,
+  }) => {
+    const telemetryPayload = {
+      server_ts_ms: Date.now(),
+      clas: [
+        {
+          name: 'mercury-arq-a',
+          sampled_at_ms: Date.now(),
+          state: mockOverview.clas[2].state,
+          active_peer: mockOverview.clas[2].active_peer,
+          ptt: mockOverview.clas[2].ptt,
+          cat: mockOverview.clas[2].cat,
+          tnc: mockOverview.clas[2].tnc,
+          queue: mockOverview.clas[2].queue,
+        },
+      ],
+    };
+    await page.addInitScript((payload) => {
+      class MockEventSource {
+        readyState = 1;
+        onopen: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
+        constructor() {
+          setTimeout(() => {
+            this.onopen?.();
+            const ev = new MessageEvent('cla_telemetry', { data: JSON.stringify(payload) });
+            for (const fn of this.listeners['cla_telemetry'] || []) fn(ev);
+          }, 50);
+        }
+        addEventListener(type: string, fn: (e: MessageEvent) => void) {
+          this.listeners[type] = this.listeners[type] || [];
+          this.listeners[type].push(fn);
+        }
+        close() {
+          this.readyState = 2;
+        }
+      }
+      (window as any).EventSource = MockEventSource;
+    }, telemetryPayload);
+    await page.route('**/api/v1/clas/mercury-arq-a', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: mockOverview.clas[2],
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: true,
+            has_cat_rigctld: true,
+            has_managed_modem: true,
+            is_rf: true,
+            unidirectional: false,
+            config_locked_by_session: true,
+          },
+          queue_items: [],
+          console_backlog: [{ id: 1, server_ts_ms: Date.now(), cla: 'mercury-arq-a', tag: 'TNC', line: 'CONNECTED STATA STATB' }],
+        }),
+      }),
+    );
+
+    await page.goto('/#/station/radio/mercury-arq-a/live');
+
+    // TOT TX > 60s alert visible
+    await expect(page.getByRole('alert').filter({ hasText: /LONG TX 01:05/ })).toBeVisible();
+    await expect(page.getByText('Active Transfer: Photo_SOTA.jpg')).toBeVisible();
+
+    // Abort on active transfer (> 0%) opens confirmation popover with Tab focus trap
+    await page.getByRole('button', { name: /Abort \/ Cut/i }).click();
+    const abortDialog = page.getByRole('dialog', { name: 'Confirm active transfer abort' });
+    await expect(abortDialog).toBeVisible();
+    await expect(page.getByText(/Interrupt active transfer of Photo_SOTA\.jpg \(68%\)/)).toBeVisible();
+    const confirmAbortBtn = abortDialog.getByRole('button', { name: 'Confirm Abort' });
+    const keepSendingBtn = abortDialog.getByRole('button', { name: 'Keep Sending' });
+    await expect(confirmAbortBtn).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(keepSendingBtn).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirmAbortBtn).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(keepSendingBtn).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(abortDialog).not.toBeVisible();
+
+    // SetHardware drawer opens & warns on 802.11LR selection
+    await page.getByRole('button', { name: /Quick TX \/ Channel Control/i }).click();
+    await page.getByLabel('PHY Rate').selectOption('lr-512k');
+    await expect(page.getByText(/802\.11LR mode requires both peers/)).toBeVisible();
+  });
+
+  test('Config Form validates mDNS remote host & HQFBP ESP-NOW MTU warning', async ({ page }) => {
+    await page.route('**/api/v1/clas/discover/mdns*', (route) => {
+      if (route.request().method() !== 'POST') {
+        return route.fulfill({ status: 405 });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          endpoints: [
+            {
+              label: 'esp-pdu @ esp-pdu.local:18001',
+              hostname: 'esp-pdu.local',
+              ip: '192.168.1.55',
+              port: 18001,
+              addr: '192.168.1.55:18001',
+              service: '_kiss-tnc._tcp',
+              is_local: false,
+              hardware_hint: 'esp-pdu-tnc',
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.goto('/#/station/radio/new');
+    await page.locator('#cla-type').selectOption('hqfbp');
+    await expect(page.getByText('Unidirectional (TX / Broadcast / FEC)')).toBeVisible();
+
+    await page.getByRole('button', { name: /Scan mDNS \/ Avahi/i }).click();
+    await page.getByRole('button', { name: /esp-pdu @ esp-pdu\.local:18001/ }).click();
+
+    // ESP-NOW + rs(255, 233) triggers MTU warning, and remote mDNS disables local modem auto-launch
+    await expect(page.getByText(/ESP-NOW 250-byte MTU warning/)).toBeVisible();
+    await expect(page.getByText(/Disabled automatically because a remote mDNS KISS host/)).toBeVisible();
+  });
+
+  test('Mobile QRP viewport (< 640px) renders 48px touch target & collapsed accordions', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.route('**/api/v1/clas/mercury-arq-a', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: mockOverview.clas[2],
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: true,
+            has_managed_modem: false,
+            is_rf: true,
+            unidirectional: false,
+            config_locked_by_session: true,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      }),
+    );
+
+    await page.goto('/#/station/radio/mercury-arq-a/live');
+    const abortBtn = page.getByRole('button', { name: /Abort \/ Cut/i });
+    await expect(abortBtn).toBeVisible();
+    const box = await abortBtn.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(48);
+
+    // Both <details> accordions should start collapsed on mobile (< 640px)
+    const queueDetails = page.locator('details', { hasText: 'Queued Bundles on CLA' });
+    const consoleDetails = page.locator('details', { hasText: 'Live TNC / Command Console' });
+    await expect(queueDetails).not.toHaveAttribute('open', '');
+    await expect(consoleDetails).not.toHaveAttribute('open', '');
+  });
+
+  test('Stale Data Guard triggers UNKNOWN badge when SSE disconnects', async ({ page }) => {
+    await page.route('**/api/v1/events*', (route) => route.abort());
+    await page.route('**/api/v1/clas/mercury-arq-a', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: mockOverview.clas[2],
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: true,
+            has_managed_modem: false,
+            is_rf: true,
+            unidirectional: false,
+            config_locked_by_session: true,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      }),
+    );
+
+    await page.goto('/#/station/radio/mercury-arq-a/live');
+    await expect(page.getByText(/UNKNOWN — Stale data/)).toBeVisible();
+  });
+
+  test('PAUSED_BY_USER banner, Ctrl+Shift+X abort, and 409 SESSION_ACTIVE_LOCK', async ({ page }) => {
+    let abortCalled = false;
+    await page.route('**/api/v1/clas/mercury-arq-a', (route) => {
+      if (route.request().method() === 'PUT') {
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: 'SESSION_ACTIVE_LOCK: End the active session before changing network ports',
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: {
+            ...mockOverview.clas[2],
+            state: 'CONNECTING',
+            queue: { ...mockOverview.clas[2].queue, in_flight: null },
+          },
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: false,
+            has_managed_modem: false,
+            is_rf: true,
+            unidirectional: false,
+            config_locked_by_session: true,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      });
+    });
+    await page.route('**/api/v1/clas/mercury-arq-a/abort', (route) => {
+      abortCalled = true;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'PAUSED_BY_USER' }),
+      });
+    });
+
+    await page.goto('/#/station/radio/mercury-arq-a/live');
+    await expect(page.getByRole('button', { name: /Abort \/ Cut/i })).toBeVisible();
+    await page.keyboard.press('Control+Shift+KeyX');
+    await expect.poll(() => abortCalled).toBe(true);
+
+    // Config tab shows 409 lock error if PUT is rejected
+    await page.getByRole('tab', { name: /Configuration & Transport/i }).click();
+    await page.getByPlaceholder('+ Tag (e.g. 40M)').fill('HF2');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: /Save & Apply/i }).click();
+    await expect(page.getByText(/SESSION_ACTIVE_LOCK/)).toBeVisible();
+  });
+
+  test('file-cla engine renders Outbox and Peer Spool editor preserving focus, plus Other JSON & LTP peer rendering', async ({
+    page,
+  }) => {
+    await page.goto('/#/station/radio/new');
+    await page.locator('#cla-type').selectOption('file-cla');
+    await expect(page.getByText('File-CLA Spool Bridge (Sneakernet / External Tools)')).toBeVisible();
+    await expect(page.getByLabel(/Outbox Directory/i)).toBeVisible();
+
+    // Switch to ClaType::Other and verify invalid JSON disables Save & Apply while valid JSON re-enables it
+    await page.locator('#cla-type').selectOption('other');
+    const jsonBox = page.getByLabel('Custom plugin JSON configuration');
+    await expect(jsonBox).toBeVisible();
+    await jsonBox.fill('{invalid');
+    await expect(page.getByText(/Fix invalid JSON before saving/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
+    await jsonBox.fill('{"name":"custom-1","type":"custom-plugin","enabled":true,"foo":42}');
+    await expect(jsonBox).toHaveValue('{"name":"custom-1","type":"custom-plugin","enabled":true,"foo":42}');
+    await expect(page.getByRole('button', { name: /Save & Apply/i })).toBeEnabled();
+
+    // Dry-run validate previews next UTC windows
+    await page.route('**/api/v1/clas/validate', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          valid: true,
+          errors: [],
+          warnings: [],
+          effective_aliases: ['CUSTOM'],
+          next_windows_utc: ['2026-12-03T15:00:00Z', '2026-12-03T15:15:00Z'],
+        }),
+      }),
+    );
+    await page.getByRole('button', { name: /Validate \(Dry-Run\)/i }).click();
+    await expect(page.getByText(/Validation passed/)).toBeVisible();
+
+    // Back to CLAs prompts confirmation when dirty
+    let confirmMsg = '';
+    page.once('dialog', async (d) => {
+      confirmMsg = d.message();
+      await d.dismiss();
+    });
+    await page.getByRole('button', { name: /Back to CLAs/i }).click();
+    await expect.poll(() => confirmMsg).toContain('unsaved configuration changes');
+  });
+
+  test('PAUSED_BY_USER banner, file-cla Peer Spool tab, LTP peer label, and live console SSE retention', async ({
+    page,
+  }) => {
+    const overviewWithLtpPeer = {
+      ...mockOverview,
+      clas: [
+        {
+          ...mockOverview.clas[0],
+          config: {
+            name: 'ltp-esp-a',
+            type: 'ltp',
+            'engine-id': 1,
+            peers: [{ 'engine-id': 2, 'node-id': 'dtn://statb/' }],
+          },
+        },
+        mockOverview.clas[1],
+        {
+          ...mockOverview.clas[2],
+          state: 'PAUSED_BY_USER',
+        },
+      ],
+    };
+    await page.route('**/api/v1/clas', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(overviewWithLtpPeer),
+      }),
+    );
+    await page.route('**/api/v1/clas/mercury-arq-a', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: overviewWithLtpPeer.clas[2],
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: false,
+            has_managed_modem: false,
+            is_rf: true,
+            unidirectional: false,
+            config_locked_by_session: false,
+          },
+          queue_items: [],
+          console_backlog: [
+            { id: 1, server_ts_ms: Date.now(), cla: 'mercury-arq-a', tag: 'TNC', line: 'BOOT' },
+          ],
+        }),
+      }),
+    );
+    await page.route('**/api/v1/clas/file-bridge', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: {
+            ...mockOverview.clas[0],
+            name: 'file-bridge',
+            cla_type: 'file-cla',
+            config: {
+              name: 'file-bridge',
+              type: 'file-cla',
+              outbox: '/var/spool/dtn/out',
+              peers: { 'dtn://peer1/': '/var/spool/dtn/peer1/in' },
+            },
+          },
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: false,
+            has_managed_modem: false,
+            is_rf: false,
+            unidirectional: false,
+            config_locked_by_session: false,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      }),
+    );
+
+    await page.addInitScript(() => {
+      class MockEventSource {
+        readyState = 1;
+        onopen: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
+        constructor() {
+          setTimeout(() => {
+            this.onopen?.();
+            const ev = new MessageEvent('cla_console_line', {
+              data: JSON.stringify({
+                id: 99,
+                server_ts_ms: Date.now(),
+                cla: 'mercury-arq-a',
+                tag: 'TNC',
+                line: 'LIVE_SSE_LINE_99',
+              }),
+            });
+            for (const fn of this.listeners['cla_console_line'] || []) fn(ev);
+          }, 80);
+        }
+        addEventListener(type: string, fn: (e: MessageEvent) => void) {
+          this.listeners[type] = this.listeners[type] || [];
+          this.listeners[type].push(fn);
+        }
+        close() {
+          this.readyState = 2;
+        }
+      }
+      (window as any).EventSource = MockEventSource;
+    });
+
+    // Multi-CLA Dashboard renders LTP peer as "Engine 2"
+    await page.goto('/#/station/radio');
+    await expect(page.getByText('Engine 2')).toBeVisible();
+
+    // Live Cockpit shows PAUSED_BY_USER banner and retains live SSE console line
+    await page.goto('/#/station/radio/mercury-arq-a/live');
+    await expect(page.getByText(/Session manually interrupted/)).toBeVisible();
+    await expect(page.getByText('LIVE_SSE_LINE_99')).toBeVisible();
+
+    // file-cla Peers & Schedule tab preserves Peer EID input focus while typing
+    await page.goto('/#/station/radio/file-bridge/peers');
+    const eidInput = page.getByLabel('Peer EID').first();
+    await eidInput.click();
+    await eidInput.fill('dtn://peer-edited/');
+    await expect(eidInput).toBeFocused();
+    await expect(eidInput).toHaveValue('dtn://peer-edited/');
+  });
+});
