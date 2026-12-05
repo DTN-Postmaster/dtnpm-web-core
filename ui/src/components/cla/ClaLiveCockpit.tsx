@@ -80,7 +80,7 @@ export function ClaLiveCockpit({
     }
     return '';
   });
-  const [windowDuration, setWindowDuration] = useState<number>(60);
+  const [windowDuration, setWindowDuration] = useState<number>(180);
   const [untilDrained, setUntilDrained] = useState(false);
 
   const [abortConfirmOpen, setAbortConfirmOpen] = useState(false);

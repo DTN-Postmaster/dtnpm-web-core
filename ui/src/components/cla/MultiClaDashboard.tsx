@@ -236,7 +236,7 @@ export function MultiClaDashboard({
         res = await fetch(`/api/v1/clas/${encodeURIComponent(cla.name)}/open-window`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ duration_sec: 60 }),
+          body: JSON.stringify({ duration_sec: 180, until_drained: true }),
         });
       }
       if (!res.ok) {

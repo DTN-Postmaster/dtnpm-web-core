@@ -425,7 +425,7 @@ pub async fn open_window_handler(
     body: Option<Json<OpenWindowRequest>>,
 ) -> Response {
     let req = body.map(|b| b.0).unwrap_or_default();
-    let duration = Duration::from_secs(req.duration_sec.unwrap_or(60).clamp(5, 3600));
+    let duration = Duration::from_secs(req.duration_sec.unwrap_or(180).clamp(5, 3600));
     match state
         .cla_manager
         .open_window(&name, req.peer, duration, req.until_drained)
