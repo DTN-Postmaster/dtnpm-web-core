@@ -61,8 +61,10 @@ function parseHash(hash: string): {
     return { tab: 'station', stationSubTab: 'bundles', fileId: null, destination };
   } else if (head === 'logs') {
     return { tab: 'station', stationSubTab: 'logs', fileId: null, destination };
+  } else if (head === 'atlas') {
+    return { tab: 'station', stationSubTab: 'atlas', fileId: null, destination };
   } else if (head === 'station' || head === 'config') {
-    const validSubTabs: StationSubTab[] = ['radio', 'routes', 'rego_routing', 'security', 'bundles', 'logs', 'advanced'];
+    const validSubTabs: StationSubTab[] = ['radio', 'atlas', 'routes', 'rego_routing', 'security', 'bundles', 'logs', 'advanced'];
     const rawSub = segments[1] === 'rego' ? 'rego_routing' : segments[1];
     const sub = rawSub as StationSubTab;
     const stationSubTab: StationSubTab = validSubTabs.includes(sub) ? sub : 'radio';

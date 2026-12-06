@@ -57,6 +57,10 @@ Provide the Axum administration and monitoring web server, the application plugi
    - Strict linter: `-D warnings -D clippy::unwrap_used -D clippy::panic`.
 2. **Mandatory ADRs**:
    - Any Web/UI architectural decision must be listed under `adr/` and indexed in [adr/README.md](adr/README.md).
+3. **Mandatory Test Authoring (Non-Regression Policy)**:
+   - Every new REST endpoint (`GET`/`POST`/`PUT`/`DELETE`) MUST have an Axum route test (`TestServerBuilder` or `oneshot`) covering both success and error paths.
+   - Every new UI view, sub-tab, modal/popover, or form control MUST add or extend a Playwright E2E spec under `ui/tests/` verifying all rendered sections (local and remote responses) and interactive flows, followed by `pnpm build` and `pnpm test:e2e`.
+   - Every UI/API bugfix MUST include a regression test reproducing the failure.
 
 ---
 

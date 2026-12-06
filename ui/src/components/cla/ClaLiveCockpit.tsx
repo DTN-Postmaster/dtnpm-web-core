@@ -5,6 +5,7 @@ import { ClaStatusBadge, PttBadge } from './ClaStatusBadge';
 import { EspHardwareDrawer } from './EspHardwareDrawer';
 import { formatMmSs, isTelemetryStale, isTotAlertActive } from '../../utils/telemetryGuards';
 import { playChime } from '../../utils/audio';
+import { formatAgeShort, AtlasHeardItem } from '../AtlasView';
 
 interface ClaLiveCockpitProps {
   detail: ClaDetailResponse;
@@ -80,6 +81,23 @@ export function ClaLiveCockpit({
     }
     return '';
   });
+  const [heardPeers, setHeardPeers] = useState<AtlasHeardItem[]>([]);
+
+  useEffect(() => {
+    if (!openWindowOpen) return;
+    let cancelled = false;
+    fetch(`/api/v1/atlas?cla=${encodeURIComponent(summary.name)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && Array.isArray(data.heard)) {
+          setHeardPeers(data.heard);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [openWindowOpen, summary.name]);
   const [windowDuration, setWindowDuration] = useState<number>(180);
   const [untilDrained, setUntilDrained] = useState(false);
 
@@ -427,14 +445,41 @@ export function ClaLiveCockpit({
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label class="block text-xs font-semibold mb-1">
-                  <span>Target Peer</span>
+                  <span>Target Peer (type or select heard)</span>
                   <input
                     type="text"
+                    list={`atlas-heard-peers-${summary.name}`}
                     value={targetPeer}
                     onInput={(e) => setTargetPeer((e.target as HTMLInputElement).value)}
                     placeholder="STATB"
                     class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
                   />
+                  <datalist id={`atlas-heard-peers-${summary.name}`}>
+                    {heardPeers.map((h) => {
+                      const details = [
+                        h.source,
+                        h.snr_db != null ? `SNR ${h.snr_db.toFixed(1)}dB` : null,
+                        h.grid || null,
+                        `${formatAgeShort(h.last_seen_ms)} ago`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      return (
+                        <option key={`heard-${h.callsign}`} value={h.callsign}>
+                          {`${h.callsign} — ${details}`}
+                        </option>
+                      );
+                    })}
+                    {(Array.isArray(summary.config?.peers) ? summary.config.peers : []).map((p: any, idx: number) => {
+                      const val = typeof p === 'string' ? p : p.callsign || p['node-id'] || '';
+                      if (!val) return null;
+                      return (
+                        <option key={`cfg-${idx}-${val}`} value={val}>
+                          {`${val} — configured peer`}
+                        </option>
+                      );
+                    })}
+                  </datalist>
                 </label>
               </div>
               <div>

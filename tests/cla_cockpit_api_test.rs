@@ -11,6 +11,7 @@ fn sample_mercury_cfg(name: &str) -> ClaConfig {
     ClaConfig {
         name: name.to_string(),
         enabled: true,
+        advertise: true,
         cla_type: ClaType::MercuryArq(MercuryArqHamConfig::default()),
         policy: None,
         schedule: None,

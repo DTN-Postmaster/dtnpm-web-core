@@ -3,11 +3,12 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { BundlesView } from './BundlesView';
 import { LogsView, LogRecord } from './LogsView';
 import { RegoRoutingView } from './RegoRoutingView';
+import { AtlasView } from './AtlasView';
 import { MultiClaDashboard } from './cla/MultiClaDashboard';
 import { ClaDetailView, ClaDetailTab } from './cla/ClaDetailView';
 import { ClaConsoleEntry, ClaTelemetryItem } from './cla/types';
 
-export type StationSubTab = 'radio' | 'routes' | 'rego_routing' | 'security' | 'bundles' | 'logs' | 'advanced';
+export type StationSubTab = 'radio' | 'atlas' | 'routes' | 'rego_routing' | 'security' | 'bundles' | 'logs' | 'advanced';
 
 export interface ActiveService {
   eid: string;
@@ -136,6 +137,7 @@ export function ConfigView({
 
   const allSubTabs: { id: StationSubTab; label: string; icon: string; moduleId?: string }[] = [
     { id: 'radio', label: 'Links & Radio', icon: '📡' },
+    { id: 'atlas', label: 'Atlas', icon: '🗺️' },
     { id: 'routes', label: 'Routing (RIB)', icon: '🧭' },
     { id: 'rego_routing', label: 'Rego Routing', icon: '⚖️', moduleId: 'rego_routing' },
     { id: 'security', label: 'BPSec Security', icon: '🛡️' },
@@ -946,6 +948,9 @@ export function ConfigView({
         )}
       </div>
       )}
+
+      {/* SUB-TAB: ATLAS */}
+      {currentSubTab === 'atlas' && <AtlasView />}
 
       {/* SUB-TAB 3: REGO ROUTING */}
       {currentSubTab === 'rego_routing' && <RegoRoutingView />}

@@ -175,7 +175,13 @@ pub fn create_router(ctx: ModuleContext, modules: Vec<Arc<dyn WebModule>>) -> Ro
             "/security/keys",
             get(routes::security::list_keys).post(routes::security::add_key),
         )
-        .route("/security/keys/{id}", delete(routes::security::delete_key));
+        .route("/security/keys/{id}", delete(routes::security::delete_key))
+        .route("/atlas", get(routes::atlas::get_atlas))
+        .route(
+            "/atlas/heard/{cla}/{callsign}",
+            delete(routes::atlas::delete_heard_entry),
+        )
+        .route("/atlas/query", post(routes::atlas::query_remote_atlas));
 
     if static_dir.exists() {
         info!(

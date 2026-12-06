@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use dtnpm_core::atlas::AtlasDirectory;
 use dtnpm_core::cla_manager::ClaManager;
 use dtnpm_core::config::HamConfig;
 use dtnpm_core::iam::PolicyEngine;
@@ -34,6 +35,7 @@ pub struct ModuleContext {
     pub policy_engine: Arc<PolicyEngine>,
     pub login_rate_limiter: Arc<LoginRateLimiter>,
     pub capabilities: Arc<Vec<ModuleDescriptor>>,
+    pub atlas_directory: Option<Arc<AtlasDirectory>>,
 }
 
 impl ModuleContext {
@@ -89,7 +91,15 @@ impl ModuleContext {
             policy_engine,
             login_rate_limiter,
             capabilities: Arc::new(Vec::new()),
+            atlas_directory: None,
         }
+    }
+
+    /// Attaches an [`AtlasDirectory`] to this context.
+    #[must_use]
+    pub fn with_atlas_directory(mut self, dir: Arc<AtlasDirectory>) -> Self {
+        self.atlas_directory = Some(dir);
+        self
     }
 
     /// Convenience constructor wrapping any [`BpaRegistration`] inside a [`LocalBpaClient`].

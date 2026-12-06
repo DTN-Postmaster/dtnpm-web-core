@@ -701,4 +701,98 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     await expect(eidInput).toBeFocused();
     await expect(eidInput).toHaveValue('dtn://peer-edited/');
   });
+
+  test('Open Window Target Peer is an editable dropdown populated with heard stations on this CLA', async ({
+    page,
+  }) => {
+    let openWindowPayload: any = null;
+
+    await page.route('**/api/v1/clas/mercury-arq-a', (route) =>
+      route.fulfill({
+        json: {
+          summary: {
+            ...mockOverview.clas[0],
+            name: 'mercury-arq-a',
+            cla_type: 'mercury-arq',
+            state: 'IDLE_MANUAL',
+            config: {
+              name: 'mercury-arq-a',
+              type: 'mercury-arq',
+              peers: [{ callsign: 'STATB', 'node-id': 'dtn://statb/' }],
+            },
+          },
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: false,
+            has_managed_modem: false,
+            is_rf: true,
+            unidirectional: false,
+            config_locked_by_session: false,
+          },
+          queue_items: [],
+          console_backlog: [],
+        },
+      }),
+    );
+
+    await page.route('**/api/v1/atlas?cla=mercury-arq-a', (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          node_eid: 'dtn://stata/',
+          callsign: 'STATA',
+          generated_at_ms: Date.now(),
+          is_digipeater: false,
+          heard: [
+            {
+              callsign: 'K6ORJ',
+              node_id: 'dtn://k6orj/',
+              cla_name: 'mercury-arq-a',
+              cla_type: 'mercury-arq',
+              source: 'beacon',
+              verified: false,
+              first_seen_ms: Date.now() - 60_000,
+              last_seen_ms: Date.now() - 10_000,
+              heard_count: 1,
+              snr_db: -4.5,
+              grid: 'CM87',
+            },
+          ],
+          contacts: [],
+          groups: [],
+          routes: [],
+          truncated: false,
+        },
+      }),
+    );
+
+    await page.route('**/api/v1/clas/mercury-arq-a/open-window', async (route) => {
+      openWindowPayload = JSON.parse(route.request().postData() || '{}');
+      await route.fulfill({ json: { status: 'ok' } });
+    });
+
+    await page.goto('/#/station/radio/mercury-arq-a/live');
+    await page.getByRole('button', { name: /Open Contact Now/i }).click();
+
+    const targetInput = page.getByLabel(/Target Peer/);
+    await expect(targetInput).toBeVisible();
+    await expect(targetInput).toHaveAttribute('list', 'atlas-heard-peers-mercury-arq-a');
+
+    // Datalist includes heard peer K6ORJ with SNR & grid, plus configured peer STATB
+    const datalist = page.locator('#atlas-heard-peers-mercury-arq-a option');
+    await expect(datalist).toHaveCount(2);
+    await expect(datalist.first()).toHaveAttribute('value', 'K6ORJ');
+    await expect(datalist.first()).toContainText('SNR -4.5dB');
+    await expect(datalist.first()).toContainText('CM87');
+
+    // Operator can freely type a custom peer and start the window
+    await targetInput.fill('VA3NB');
+    await page.getByRole('button', { name: 'Start Window' }).click();
+    await expect.poll(() => openWindowPayload).toMatchObject({
+      peer: 'VA3NB',
+      duration_sec: 180,
+      until_drained: false,
+    });
+  });
 });
