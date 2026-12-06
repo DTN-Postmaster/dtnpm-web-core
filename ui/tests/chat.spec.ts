@@ -556,4 +556,71 @@ test.describe('Interactive Chat Service & Messenger', () => {
       )
       .toBeLessThanOrEqual(20);
   });
+
+  test('can configure Routing Options and include them in chat send payload', async ({ page }) => {
+    let capturedBody: Record<string, unknown> | null = null;
+    await page.route('**/api/chat/v1/messages', async (route) => {
+      if (route.request().method() === 'POST') {
+        capturedBody = route.request().postDataJSON();
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            id: 'bundle-routed-001',
+            conversation_peer: 'dtn://f4jxq/chat',
+            sender_eid: 'dtn://stata/chat',
+            recipient_eid: 'dtn://f4jxq/chat',
+            content: 'Routed hello via APRS',
+            direction: 'outbound',
+            status: 'sent',
+            is_read: true,
+            timestamp: 1730764900000,
+            created_at: '2026-11-04T12:01:00Z',
+          }),
+        });
+      } else {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(mockF4jxqMessages),
+        });
+      }
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Chat/i }).click();
+    await page.locator('text=F4JXQ').first().click();
+
+    await page.getByRole('button', { name: /Routing Options/i }).click();
+
+    // Invalid Hop Limit (0) shows client-side validation error without issuing POST
+    await page.getByLabel('Hop Limit').fill('0');
+    const textarea = page.locator('textarea[placeholder*="dtn://f4jxq/chat"]');
+    await textarea.fill('Routed hello via APRS');
+    await page.locator('button[type="submit"]', { hasText: 'Send' }).click();
+    await expect(page.locator('text=Hop Limit must be an integer between 1 and 255')).toBeVisible();
+    expect(capturedBody).toBeNull();
+
+    // Fill valid routing options including Spray Quota > 255 (u32)
+    await page.getByLabel('Hop Limit').fill('7');
+    await page.getByLabel('APRS Path').fill('WIDE1-1,WIDE2-1');
+    await page.getByLabel('Spray Quota').fill('500');
+    await page.getByLabel('Request Delivery Receipt').check();
+
+    // Collapse panel and verify active count badge remains visible
+    await page.getByRole('button', { name: /Routing Options \(4\)/i }).click();
+    await expect(page.getByRole('button', { name: /Routing Options \(4\)/i })).toBeVisible();
+
+    await page.locator('button[type="submit"]', { hasText: 'Send' }).click();
+
+    await expect(page.locator('text=Routed hello via APRS')).toBeVisible();
+    expect(capturedBody).toMatchObject({
+      peer: 'dtn://f4jxq/chat',
+      content: 'Routed hello via APRS',
+      hop_limit: 7,
+      aprs_path: 'WIDE1-1,WIDE2-1',
+      spray_quota: 500,
+      status_reports: true,
+    });
+  });
 });

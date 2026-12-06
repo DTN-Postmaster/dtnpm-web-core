@@ -165,10 +165,8 @@ async fn build_and_inject_bundle(
 
     let lifetime = std::time::Duration::from_secs(lifetime_secs.unwrap_or(3600));
     let payload_len = payload_bytes.len();
-    let is_chat_sender = matches!(
-        &source_eid,
-        Eid::Dtn { service_name, .. } if service_name.as_ref() == "chat"
-    );
+    let is_chat_sender =
+        dtnpm_core::internal_storage::is_local_chat_source(&source_eid, &state.config.node_id);
     let chat_content = is_chat_sender.then(|| String::from_utf8_lossy(&payload_bytes).to_string());
 
     let mut builder = Builder::new(source_eid.clone(), destination_eid.clone())
@@ -235,46 +233,20 @@ async fn build_and_inject_bundle(
     tracing::info!("Bundle {} injected successfully into BPA", bundle_id);
 
     if let Some(content) = chat_content {
-        let dt = bundle
-            .primary
-            .id
-            .timestamp
-            .as_datetime()
-            .unwrap_or_else(time::OffsetDateTime::now_utc);
-        let created_at = dt
-            .format(&time::format_description::well_known::Rfc3339)
-            .unwrap_or_else(|_| dt.to_string());
-        let timestamp = i64::try_from(dt.unix_timestamp_nanos() / 1_000_000).unwrap_or(0);
-        let clamped_secs = bundle.primary.lifetime.as_secs().min(365 * 86_400);
-        let expiry_timestamp = timestamp.saturating_add(
-            i64::try_from(clamped_secs)
-                .unwrap_or(i64::MAX)
-                .saturating_mul(1000),
-        );
-        let conversation_peer = dtnpm_core::internal_storage::normalize_chat_target(&dest_str);
-
-        let message = dtnpm_core::internal_storage::ChatMessage {
-            id: bundle_id.clone(),
-            conversation_peer,
-            sender_eid: source_eid.to_string(),
-            recipient_eid: dest_str,
+        let message = dtnpm_core::internal_storage::ChatMessage::outbound_from_bundle(
+            &bundle,
             content,
-            direction: "outbound".to_string(),
-            status: "sent".to_string(),
-            is_read: true,
-            is_sticky: false,
-            timestamp,
-            expiry_timestamp,
-            created_at,
             auth_status,
-            delivery_status: None,
-            delivery_reason: None,
-            delivery_updated_at: None,
-        };
-        if let Err(err) = state.internal_storage.insert_message(&message) {
-            tracing::warn!("Failed to store generic-sender outbound chat message: {err}");
-        } else {
-            state.service_tracker.broadcast_chat_message(message);
+        );
+        match state
+            .internal_storage
+            .insert_chat_message_if_absent(&message)
+        {
+            Ok(true) => state.service_tracker.broadcast_chat_message(message),
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!("Failed to store generic-sender outbound chat message: {err}");
+            }
         }
     }
 
