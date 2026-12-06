@@ -950,7 +950,7 @@ export function ConfigView({
       )}
 
       {/* SUB-TAB: ATLAS */}
-      {currentSubTab === 'atlas' && <AtlasView />}
+      {currentSubTab === 'atlas' && <AtlasView canManageAdmin={canManageAdmin} />}
 
       {/* SUB-TAB 3: REGO ROUTING */}
       {currentSubTab === 'rego_routing' && <RegoRoutingView />}

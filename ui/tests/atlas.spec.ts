@@ -206,4 +206,47 @@ test.describe('Station Atlas UI', () => {
     // Ensure remote ltp-over-esp 2G4 alias is visible in the remote result panel
     await expect(page.getByText('LTP, 2G4')).toHaveCount(2);
   });
+
+  test('handles local 503 error, remote 504 error, row Query button, and FIND mode payload', async ({
+    page,
+  }) => {
+    let capturedFindPayload: any = null;
+
+    await page.route('**/api/v1/atlas', async (route) => {
+      await route.fulfill({
+        status: 503,
+        json: { error: 'Atlas directory is not attached to this server' },
+      });
+    });
+
+    await page.goto('/#/station/atlas');
+    await expect(page.getByRole('alert')).toContainText('Atlas directory is not attached');
+
+    // Switch local route to valid snapshot and test row Query + FIND mode + 504 error
+    await page.unroute('**/api/v1/atlas');
+    await page.route('**/api/v1/atlas', async (route) => {
+      await route.fulfill({ json: makeLocalAtlasSnapshot(true) });
+    });
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Query STATB' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Query STATB' }).click();
+    await expect(page.getByLabel('Target station Atlas EID')).toHaveValue('dtn://statb/');
+
+    await page.route('**/api/v1/atlas/query', async (route) => {
+      capturedFindPayload = JSON.parse(route.request().postData() || '{}');
+      await route.fulfill({ status: 504, contentType: 'text/html', body: '<html>504</html>' });
+    });
+
+    await page.getByLabel('Atlas query kind').selectOption('find');
+    await page.getByLabel('Atlas find filter').fill('K6ORJ');
+    await page.getByRole('button', { name: 'Query DTN' }).click();
+
+    await expect.poll(() => capturedFindPayload).toMatchObject({
+      target_eid: 'dtn://statb/',
+      kind: 'find',
+      filter: 'K6ORJ',
+    });
+    await expect(page.getByRole('alert')).toContainText('HTTP 504');
+  });
 });

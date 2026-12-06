@@ -15,7 +15,7 @@ Provide the Axum administration and monitoring web server, the application plugi
 
 - **Global Navbar (`ui/src/components/Navbar.tsx`)**: Strictly limited to primary operational workflows (`NavTabId`: `'station' | 'chat' | 'files' | 'senml' | 'send'` — `Station`, `Chat`, `Files`, `SenML`, `Send Bundle`), gated by `enabledModules` from `/api/capabilities`. Do **not** add configuration, routing, filtering, security, or diagnostic screens to the global navbar.
 - **Station Sub-Tabs (`ui/src/components/ConfigView.tsx`)**: All station administration, routing, policy, security, storage, and diagnostics live as sub-tabs inside `Station` (`StationSubTab`):
-  - Order: `radio` (`Links & Radio`) → `routes` (`Routing (RIB)`) → `rego_routing` (`Rego Routing`, gated by `enabledModules.includes('rego_routing')`) → `security` (`BPSec Security`) → `bundles` (`Storage & Bundles`) → `logs` (`Logs & Diagnostics`) → `advanced` (`JSON Config`).
+  - Order: `radio` (`Links & Radio`) → `atlas` (`Atlas`) → `routes` (`Routing (RIB)`) → `rego_routing` (`Rego Routing`, gated by `enabledModules.includes('rego_routing')`) → `security` (`BPSec Security`) → `bundles` (`Storage & Bundles`) → `logs` (`Logs & Diagnostics`) → `advanced` (`JSON Config`).
 - **Component Synchronization**: When updating shared UI components (`SecurityBadge.tsx`, `markdown.ts`, shared module views) or API types, keep `dtnpm-web-core/ui`, `dtnpm-mod-*/ui`, and `template-dtnpm-mod/ui` synchronized and free of non-English copy.
 
 ---

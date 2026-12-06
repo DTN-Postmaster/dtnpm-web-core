@@ -444,43 +444,53 @@ export function ClaLiveCockpit({
           >
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label class="block text-xs font-semibold mb-1">
-                  <span>Target Peer (type or select heard)</span>
-                  <input
-                    type="text"
-                    list={`atlas-heard-peers-${summary.name}`}
-                    value={targetPeer}
-                    onInput={(e) => setTargetPeer((e.target as HTMLInputElement).value)}
-                    placeholder="STATB"
-                    class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
-                  />
-                  <datalist id={`atlas-heard-peers-${summary.name}`}>
-                    {heardPeers.map((h) => {
-                      const details = [
-                        h.source,
-                        h.snr_db != null ? `SNR ${h.snr_db.toFixed(1)}dB` : null,
-                        h.grid || null,
-                        `${formatAgeShort(h.last_seen_ms)} ago`,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ');
-                      return (
-                        <option key={`heard-${h.callsign}`} value={h.callsign}>
-                          {`${h.callsign} — ${details}`}
-                        </option>
-                      );
-                    })}
-                    {(Array.isArray(summary.config?.peers) ? summary.config.peers : []).map((p: any, idx: number) => {
-                      const val = typeof p === 'string' ? p : p.callsign || p['node-id'] || '';
-                      if (!val) return null;
-                      return (
-                        <option key={`cfg-${idx}-${val}`} value={val}>
-                          {`${val} — configured peer`}
-                        </option>
-                      );
-                    })}
-                  </datalist>
-                </label>
+                {(() => {
+                  const listId = `atlas-heard-peers-${summary.name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                  const heardCallsigns = new Set(heardPeers.map((h) => h.callsign.toUpperCase()));
+                  return (
+                    <>
+                      <label class="block text-xs font-semibold mb-1">
+                        <span>Target Peer (type or select heard)</span>
+                        <input
+                          type="text"
+                          list={listId}
+                          value={targetPeer}
+                          onInput={(e) => setTargetPeer((e.target as HTMLInputElement).value)}
+                          placeholder="STATB"
+                          class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+                        />
+                      </label>
+                      <datalist id={listId}>
+                        {heardPeers.map((h) => {
+                          const details = [
+                            h.source,
+                            h.snr_db != null ? `SNR ${h.snr_db.toFixed(1)}dB` : null,
+                            h.grid || null,
+                            `${formatAgeShort(h.last_seen_ms)} ago`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
+                          return (
+                            <option key={`heard-${h.callsign}`} value={h.callsign}>
+                              {`${h.callsign} — ${details}`}
+                            </option>
+                          );
+                        })}
+                        {(Array.isArray(summary.config?.peers) ? summary.config.peers : []).map(
+                          (p: any, idx: number) => {
+                            const val = typeof p === 'string' ? p : p.callsign || p['node-id'] || '';
+                            if (!val || heardCallsigns.has(String(val).toUpperCase())) return null;
+                            return (
+                              <option key={`cfg-${idx}-${val}`} value={val}>
+                                {`${val} — configured peer`}
+                              </option>
+                            );
+                          }
+                        )}
+                      </datalist>
+                    </>
+                  );
+                })()}
               </div>
               <div>
                 <label class="block text-xs font-semibold mb-1">
@@ -511,7 +521,7 @@ export function ClaLiveCockpit({
                   onClick={async () => {
                     setOpenWindowOpen(false);
                     await callAction('open-window', {
-                      peer: targetPeer || null,
+                      peer: targetPeer.trim() || null,
                       duration_sec: windowDuration,
                       until_drained: untilDrained,
                     });

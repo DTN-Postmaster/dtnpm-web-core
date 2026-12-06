@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useState, useEffect, useCallback } from 'preact/hooks';
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
 
 export interface AtlasHeardItem {
   callsign: string;
@@ -53,6 +53,7 @@ export interface AtlasSnapshot {
 }
 
 export function formatAgeShort(lastSeenMs: number, nowMs: number = Date.now()): string {
+  if (!Number.isFinite(lastSeenMs) || lastSeenMs <= 0) return '-';
   const sec = Math.max(0, Math.floor((nowMs - lastSeenMs) / 1000));
   if (sec < 60) return `${sec}s`;
   const min = Math.floor(sec / 60);
@@ -62,10 +63,15 @@ export function formatAgeShort(lastSeenMs: number, nowMs: number = Date.now()): 
   return `${Math.floor(hr / 24)}d`;
 }
 
-export function AtlasView() {
+export interface AtlasViewProps {
+  canManageAdmin?: boolean;
+}
+
+export function AtlasView({ canManageAdmin = true }: AtlasViewProps) {
   const [snapshot, setSnapshot] = useState<AtlasSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
 
   // Remote query state
   const [remoteTarget, setRemoteTarget] = useState('');
@@ -75,9 +81,15 @@ export function AtlasView() {
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [remoteResult, setRemoteResult] = useState<AtlasSnapshot | null>(null);
 
+  const localAbortRef = useRef<AbortController | null>(null);
+  const remoteAbortRef = useRef<AbortController | null>(null);
+
   const fetchLocal = useCallback(async () => {
+    localAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    localAbortRef.current = ctrl;
     try {
-      const res = await fetch('/api/v1/atlas');
+      const res = await fetch('/api/v1/atlas', { signal: ctrl.signal });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || `HTTP ${res.status}`);
@@ -86,35 +98,53 @@ export function AtlasView() {
       setSnapshot(data);
       setError(null);
     } catch (e: any) {
+      if (e?.name === 'AbortError') return;
       setError(e?.message || 'Failed to load Atlas');
     } finally {
-      setLoading(false);
+      if (localAbortRef.current === ctrl) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     fetchLocal();
     const timer = setInterval(fetchLocal, 10000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      localAbortRef.current?.abort();
+      remoteAbortRef.current?.abort();
+    };
   }, [fetchLocal]);
 
   const handleDeleteHeard = async (cla: string, callsign: string) => {
+    const key = `${cla}-${callsign}`;
+    if (deletingKey === key) return;
+    setDeletingKey(key);
     try {
       const res = await fetch(
         `/api/v1/atlas/heard/${encodeURIComponent(cla)}/${encodeURIComponent(callsign)}`,
         { method: 'DELETE' }
       );
-      if (res.ok) {
-        fetchLocal();
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setError(body.error || `Failed to remove heard entry (HTTP ${res.status})`);
+        return;
       }
-    } catch {
-      // ignore transient error
+      await fetchLocal();
+    } catch (e: any) {
+      setError(e?.message || 'Failed to remove heard entry');
+    } finally {
+      setDeletingKey(null);
     }
   };
 
   const handleRemoteQuery = async (e: Event) => {
     e.preventDefault();
     if (!remoteTarget.trim()) return;
+    remoteAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    remoteAbortRef.current = ctrl;
     setRemoteLoading(true);
     setRemoteError(null);
     setRemoteResult(null);
@@ -122,26 +152,30 @@ export function AtlasView() {
       const res = await fetch('/api/v1/atlas/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
         body: JSON.stringify({
           target_eid: remoteTarget.trim(),
           kind: remoteKind,
-          filter: remoteFilter.trim() || null,
+          filter: remoteKind === 'find' ? remoteFilter.trim() || null : null,
           timeout_sec: 60,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
       setRemoteResult(data);
     } catch (err: any) {
+      if (err?.name === 'AbortError') return;
       setRemoteError(err?.message || 'Remote Atlas query failed');
     } finally {
-      setRemoteLoading(false);
+      if (remoteAbortRef.current === ctrl) {
+        setRemoteLoading(false);
+      }
     }
   };
 
-  const renderHeardTable = (items: AtlasHeardItem[], allowDelete: boolean) => {
+  const renderHeardTable = (items: AtlasHeardItem[], isLocal: boolean) => {
     if (items.length === 0) {
       return (
         <p class="text-xs text-slate-500 dark:text-slate-400 italic py-2">
@@ -164,12 +198,14 @@ export function AtlasView() {
               <th class="py-2 pr-3">BW</th>
               <th class="py-2 pr-3">Age</th>
               <th class="py-2 pr-3">Cnt</th>
-              {allowDelete && <th class="py-2 text-right">Actions</th>}
+              {isLocal && <th class="py-2 text-right">Actions</th>}
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60">
-            {items.map((h) => (
-              <tr key={`${h.cla_name}-${h.callsign}`} class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
+            {items.map((h, idx) => {
+              const rowKey = `${h.cla_name}-${h.callsign}`;
+              return (
+              <tr key={`${rowKey}-${idx}`} class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
                 <td class="py-2 pr-3 font-mono font-bold text-slate-900 dark:text-white">
                   {h.callsign}
                   {h.verified && (
@@ -193,39 +229,45 @@ export function AtlasView() {
                 <td class="py-2 pr-3 font-mono">{h.bw_hz != null ? `${h.bw_hz}` : '-'}</td>
                 <td class="py-2 pr-3">{formatAgeShort(h.last_seen_ms)}</td>
                 <td class="py-2 pr-3">{h.heard_count}</td>
-                {allowDelete && (
+                {isLocal && (
                   <td class="py-2 text-right space-x-2">
                     <button
                       type="button"
+                      aria-label={`Query ${h.callsign}`}
                       onClick={() => setRemoteTarget(h.node_id || `dtn://${h.callsign.toLowerCase()}/atlas`)}
                       class="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 cursor-pointer"
                     >
                       Query
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteHeard(h.cla_name, h.callsign)}
-                      class="px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 cursor-pointer"
-                    >
-                      Remove
-                    </button>
+                    {canManageAdmin && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${h.callsign} on ${h.cla_name}`}
+                        disabled={deletingKey === rowKey}
+                        onClick={() => handleDeleteHeard(h.cla_name, h.callsign)}
+                        class="px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
                   </td>
                 )}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
     );
   };
 
-  const renderSnapshotBody = (snap: AtlasSnapshot, allowDelete: boolean) => (
+  const renderSnapshotBody = (snap: AtlasSnapshot, isLocal: boolean) => (
     <div class="mt-4 space-y-6">
       <div>
         <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
           Heard Stations ({snap.heard.length})
         </h4>
-        {renderHeardTable(snap.heard, allowDelete)}
+        {renderHeardTable(snap.heard, isLocal)}
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -249,8 +291,8 @@ export function AtlasView() {
                   </span>
                 </div>
               )}
-              {snap.aliases.cla_aliases.map((c) => (
-                <div key={c.cla_name} class="flex justify-between gap-2">
+              {snap.aliases.cla_aliases.map((c, idx) => (
+                <div key={`${c.cla_name}-${idx}`} class="flex justify-between gap-2">
                   <span class="font-mono font-semibold">{c.cla_name} ({c.cla_type})</span>
                   <span class="font-mono text-slate-600 dark:text-slate-300">
                     {c.aliases.join(', ') || '-'}
@@ -284,8 +326,8 @@ export function AtlasView() {
             </div>
             {snap.contacts.length > 0 && (
               <div class="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">
-                {snap.contacts.map((c) => (
-                  <div key={`${c.cla}-${c.target}`} class="flex justify-between font-mono">
+                {snap.contacts.map((c, idx) => (
+                  <div key={`${c.cla}-${c.target}-${idx}`} class="flex justify-between font-mono">
                     <span>{c.target} via {c.cla}</span>
                     <span class="text-slate-500">{c.schedule_kind} · {c.state}</span>
                   </div>
@@ -333,7 +375,7 @@ export function AtlasView() {
         </div>
 
         {loading && <p class="text-xs text-slate-500 py-4">Loading Atlas...</p>}
-        {error && <p class="text-xs text-rose-600 py-2">{error}</p>}
+        {error && <p role="alert" class="text-xs text-rose-600 py-2">{error}</p>}
 
         {snapshot && renderSnapshotBody(snapshot, true)}
       </div>
@@ -346,12 +388,14 @@ export function AtlasView() {
         <form onSubmit={handleRemoteQuery} class="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <input
             type="text"
+            aria-label="Target station Atlas EID"
             value={remoteTarget}
             onInput={(e) => setRemoteTarget((e.target as HTMLInputElement).value)}
             placeholder="dtn://statb/atlas"
             class="sm:col-span-2 px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
           />
           <select
+            aria-label="Atlas query kind"
             value={remoteKind}
             onChange={(e) => setRemoteKind((e.target as HTMLSelectElement).value)}
             class="px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
@@ -366,7 +410,7 @@ export function AtlasView() {
           </select>
           <button
             type="submit"
-            disabled={remoteLoading || !remoteTarget.trim()}
+            disabled={remoteLoading || !remoteTarget.trim() || (remoteKind === 'find' && !remoteFilter.trim())}
             class="px-4 py-2 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
           >
             {remoteLoading ? 'Querying...' : 'Query DTN'}
@@ -374,6 +418,7 @@ export function AtlasView() {
           {remoteKind === 'find' && (
             <input
               type="text"
+              aria-label="Atlas find filter"
               value={remoteFilter}
               onInput={(e) => setRemoteFilter((e.target as HTMLInputElement).value)}
               placeholder="Search callsign / alias / group..."
@@ -382,7 +427,7 @@ export function AtlasView() {
           )}
         </form>
 
-        {remoteError && <p class="mt-3 text-xs text-rose-600">{remoteError}</p>}
+        {remoteError && <p role="alert" class="mt-3 text-xs text-rose-600">{remoteError}</p>}
 
         {remoteResult && (
           <div class="mt-4 space-y-3 border-t border-slate-200 dark:border-slate-700 pt-4">
