@@ -48,7 +48,7 @@ async fn test_cla_crud_dry_run_and_soft_session_lock() {
                         "aliases": ["40m"],
                         "schedule": {
                             "type": "recurring",
-                            "cron": "0 */15 * * * *",
+                            "cron": "*/15 * * * *",
                             "duration": "60s"
                         }
                     },
@@ -62,6 +62,31 @@ async fn test_cla_crud_dry_run_and_soft_session_lock() {
     assert_eq!(val_json["valid"], true);
     assert_eq!(val_json["effective_aliases"], json!(["40M", "MERCURY"]));
     assert_eq!(val_json["next_windows_utc"].as_array().unwrap().len(), 3);
+
+    // 1b. Dry-run validation rejects 6-field sub-minute cron
+    let (status_6f, val_6f) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/validate",
+                json!({
+                    "config": {
+                        "name": "mercury-test",
+                        "type": "mercury-arq",
+                        "control-addr": "127.0.0.1:8300",
+                        "data-addr": "127.0.0.1:8301",
+                        "schedule": {
+                            "type": "recurring",
+                            "cron": "0 */15 * * * *",
+                            "duration": "60s"
+                        }
+                    }
+                }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status_6f, StatusCode::OK);
+    assert_eq!(val_6f["valid"], false);
 
     // 2. Create CLA
     let (status, _) = read_json(

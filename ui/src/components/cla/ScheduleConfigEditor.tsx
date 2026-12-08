@@ -18,10 +18,10 @@ interface ScheduleConfigEditorProps {
 }
 
 const CRON_PRESETS: Array<{ label: string; cron: string; duration: string }> = [
-  { label: 'Every 10s (60s)', cron: '*/10 * * * * *', duration: '60s' },
-  { label: 'Every 15m (3m)', cron: '0 */15 * * * *', duration: '3m' },
-  { label: 'Hourly at :00 (5m)', cron: '0 0 * * * *', duration: '5m' },
-  { label: 'Every 43m (TCPCL)', cron: '*/43 * * * *', duration: '60s' },
+  { label: 'Every 5 mn (1 mn)', cron: '*/5 * * * *', duration: '1mn' },
+  { label: 'Every 15 mn (3 mn)', cron: '*/15 * * * *', duration: '3mn' },
+  { label: 'Hourly at :00 (5 mn)', cron: '0 * * * *', duration: '5mn' },
+  { label: 'Hourly at :43 (1 mn, TCPCL)', cron: '43 * * * *', duration: '1mn' },
 ];
 
 export function ScheduleConfigEditor({
@@ -46,7 +46,7 @@ export function ScheduleConfigEditor({
     } else if (nextMode === 'recurring') {
       onChange({
         type: 'recurring',
-        cron: value?.cron || '0 */15 * * * *',
+        cron: value?.cron || '*/15 * * * *',
         duration: value?.duration || '60s',
       });
     } else {
@@ -100,7 +100,7 @@ export function ScheduleConfigEditor({
           <div class={`grid grid-cols-1 ${compact ? '' : 'sm:grid-cols-2'} gap-3`}>
             <div>
               <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                <span>Cron Expression (UTC, 5 or 6 fields)</span>
+                <span>Cron Expression (UTC, 5 fields)</span>
                 <input
                   type="text"
                   disabled={disabled}
@@ -112,7 +112,7 @@ export function ScheduleConfigEditor({
                       cron: (e.target as HTMLInputElement).value,
                     })
                   }
-                  placeholder="0 */15 * * * *"
+                  placeholder="*/15 * * * *"
                   class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                 />
               </label>
