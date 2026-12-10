@@ -53,9 +53,9 @@ export function ClaConfigTab({
         'control-addr': '127.0.0.1:8300',
         'data-addr': '127.0.0.1:8301',
         bandwidth: 2300,
-        'connect-timeout': '30s',
+        'connect-timeout': '3min',
         'grace-period': '30s',
-        'idle-timeout': '45s',
+        'idle-timeout': '2min',
         peers: [],
       });
     } else if (nextType === 'ltp') {
@@ -429,7 +429,7 @@ export function ClaConfigTab({
                   type="text"
                   disabled={locked}
                   value={draft['connect-timeout'] ?? ''}
-                  placeholder="30s"
+                  placeholder="3min"
                   onInput={(e) => {
                     const val = (e.target as HTMLInputElement).value.trim();
                     onChange({ ...draft, 'connect-timeout': val || null });
@@ -464,7 +464,7 @@ export function ClaConfigTab({
                   onInput={(e) =>
                     onChange({ ...draft, 'idle-timeout': (e.target as HTMLInputElement).value || null })
                   }
-                  placeholder="45s"
+                  placeholder="2min"
                   class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
                 />
               </label>

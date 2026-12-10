@@ -57,7 +57,7 @@ export function formatAgeShort(lastSeenMs: number, nowMs: number = Date.now()): 
   const sec = Math.max(0, Math.floor((nowMs - lastSeenMs) / 1000));
   if (sec < 60) return `${sec}s`;
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m`;
+  if (min < 60) return `${min}min`;
   const hr = Math.floor(min / 60);
   if (hr < 48) return `${hr}h`;
   return `${Math.floor(hr / 24)}d`;

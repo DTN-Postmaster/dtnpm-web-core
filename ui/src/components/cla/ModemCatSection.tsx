@@ -1,4 +1,85 @@
 import { h } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+
+interface ManagedProcessFieldsProps {
+  binaryPath: string;
+  args: string[];
+  disabled: boolean;
+  binaryLabel: string;
+  argsLabel: string;
+  binaryPlaceholder: string;
+  argsPlaceholder: string;
+  onUpdateBinary: (val: string) => void;
+  onUpdateArgs: (args: string[]) => void;
+}
+
+function parseArgsString(raw: string): string[] {
+  const tokens: string[] = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(raw)) !== null) {
+    tokens.push(match[1] ?? match[2] ?? match[3]);
+  }
+  return tokens;
+}
+
+function formatArgsString(args: string[]): string {
+  return args
+    .map((arg) => (/\s/.test(arg) && !/^["'].*["']$/.test(arg) ? `"${arg}"` : arg))
+    .join(' ');
+}
+
+function ManagedProcessFields({
+  binaryPath,
+  args,
+  disabled,
+  binaryLabel,
+  argsLabel,
+  binaryPlaceholder,
+  argsPlaceholder,
+  onUpdateBinary,
+  onUpdateArgs,
+}: ManagedProcessFieldsProps) {
+  const joinedArgs = formatArgsString(args);
+  const [argsText, setArgsText] = useState(joinedArgs);
+
+  useEffect(() => {
+    setArgsText((prev) => {
+      const prevTokens = formatArgsString(parseArgsString(prev));
+      return prevTokens === joinedArgs ? prev : joinedArgs;
+    });
+  }, [joinedArgs]);
+
+  return (
+    <div class="space-y-2 pt-1">
+      <input
+        type="text"
+        aria-label={binaryLabel}
+        disabled={disabled}
+        value={binaryPath}
+        onInput={(e) => onUpdateBinary((e.target as HTMLInputElement).value)}
+        placeholder={binaryPlaceholder}
+        class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+      />
+      <input
+        type="text"
+        aria-label={argsLabel}
+        disabled={disabled}
+        value={argsText}
+        onInput={(e) => {
+          const raw = (e.target as HTMLInputElement).value;
+          setArgsText(raw);
+          onUpdateArgs(parseArgsString(raw));
+        }}
+        placeholder={argsPlaceholder}
+        class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+      />
+      <div class="text-[11px] font-mono text-slate-500 bg-slate-50 dark:bg-slate-900 p-2 rounded">
+        $ {binaryPath} {joinedArgs}
+      </div>
+    </div>
+  );
+}
 
 interface ModemCatSectionProps {
   draft: Record<string, any>;
@@ -95,28 +176,27 @@ export function ModemCatSection({
           </button>
         </div>
         {modemCfg.enabled && !mdnsRemoteSelected && (
-          <div class="space-y-2 pt-1">
-            <input
-              type="text"
-              aria-label="External modem binary path"
-              disabled={locked}
-              value={modemCfg['binary-path'] || ''}
-              onInput={(e) =>
-                onChange({
-                  ...draft,
-                  'modem-process': {
-                    ...modemCfg,
-                    'binary-path': (e.target as HTMLInputElement).value,
-                  },
-                })
-              }
-              placeholder="/usr/bin/direwolf"
-              class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
-            />
-            <div class="text-[11px] font-mono text-slate-500 bg-slate-50 dark:bg-slate-900 p-2 rounded">
-              $ {modemCfg['binary-path']} {(modemCfg.args || []).join(' ')}
-            </div>
-          </div>
+          <ManagedProcessFields
+            binaryPath={modemCfg['binary-path'] || ''}
+            args={modemCfg.args || []}
+            disabled={locked}
+            binaryLabel="External modem binary path"
+            argsLabel="External modem arguments"
+            binaryPlaceholder="/usr/bin/direwolf"
+            argsPlaceholder="-c /etc/dtnpm/direwolf.conf"
+            onUpdateBinary={(val) =>
+              onChange({
+                ...draft,
+                'modem-process': { ...modemCfg, 'binary-path': val },
+              })
+            }
+            onUpdateArgs={(args) =>
+              onChange({
+                ...draft,
+                'modem-process': { ...modemCfg, args },
+              })
+            }
+          />
         )}
       </div>
 
@@ -181,7 +261,7 @@ export function ModemCatSection({
           </div>
           <div>
             <label class="block text-[11px] font-semibold text-slate-500 mb-1">
-              <span>TX TOT Alert Threshold (sec)</span>
+              <span>TX TOT Alert Threshold (s)</span>
               <input
                 type="number"
                 min={5}
@@ -206,6 +286,94 @@ export function ModemCatSection({
             </label>
           </div>
         </div>
+        {catCfg.enabled && (
+          <div class="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={locked}
+                  checked={Boolean(catCfg.process?.enabled)}
+                  onChange={(e) => {
+                    const checked = (e.target as HTMLInputElement).checked;
+                    onChange({
+                      ...draft,
+                      'cat-control': {
+                        ...catCfg,
+                        process: {
+                          'binary-path': '/usr/bin/rigctld',
+                          args: ['-m', '1', '-t', '4532'],
+                          'auto-restart': true,
+                          ...(catCfg.process || {}),
+                          enabled: checked,
+                        },
+                      },
+                    });
+                  }}
+                />
+                <span>Auto-launch rigctld if unavailable</span>
+              </label>
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() =>
+                  onChange({
+                    ...draft,
+                    'cat-control': {
+                      ...catCfg,
+                      enabled: true,
+                      process: {
+                        enabled: true,
+                        preset: 'custom',
+                        'binary-path': '/usr/bin/rigctld',
+                        args: ['-m', '1', '-t', '4532'],
+                        'auto-restart': true,
+                      },
+                    },
+                  })
+                }
+                class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-300 dark:border-slate-600 cursor-pointer"
+              >
+                rigctld Preset
+              </button>
+            </div>
+            {catCfg.process?.enabled && (
+              <ManagedProcessFields
+                binaryPath={catCfg.process?.['binary-path'] || ''}
+                args={catCfg.process?.args || []}
+                disabled={locked}
+                binaryLabel="rigctld binary path"
+                argsLabel="rigctld arguments"
+                binaryPlaceholder="/usr/bin/rigctld"
+                argsPlaceholder="-m 1 -t 4532"
+                onUpdateBinary={(val) =>
+                  onChange({
+                    ...draft,
+                    'cat-control': {
+                      ...catCfg,
+                      process: {
+                        ...(catCfg.process || { enabled: true, 'auto-restart': true }),
+                        'binary-path': val,
+                      },
+                    },
+                  })
+                }
+                onUpdateArgs={(args) =>
+                  onChange({
+                    ...draft,
+                    'cat-control': {
+                      ...catCfg,
+                      process: {
+                        ...(catCfg.process || { enabled: true, 'auto-restart': true }),
+                        args,
+                      },
+                    },
+                  })
+                }
+              />
+            )}
+          </div>
+        )}
         {catProbeMsg && (
           <p class="text-xs font-mono text-emerald-700 dark:text-emerald-300">{catProbeMsg}</p>
         )}

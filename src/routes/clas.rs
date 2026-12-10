@@ -14,7 +14,10 @@ use tokio::sync::Semaphore;
 
 use crate::ModuleContext as AppState;
 use crate::auth::AuthenticatedUser;
-use dtnpm_core::cla_supervisor::{now_epoch_ms, validate_cla_config_dry_run};
+use dtnpm_core::cla_supervisor::{
+    ConfigTrustSource, now_epoch_ms, validate_cla_config_dry_run_with_policy,
+    validate_cla_config_dry_run_with_sources,
+};
 use dtnpm_core::config::cla::ClaConfig;
 use dtnpm_core::kiss_hw::KissHardwareRequest;
 
@@ -154,7 +157,12 @@ pub async fn create_cla(
     State(state): State<AppState>,
     Json(req): Json<ClaUpsertRequest>,
 ) -> Response {
-    let validation = validate_cla_config_dry_run(&req.config, 3);
+    let validation = validate_cla_config_dry_run_with_policy(
+        &req.config,
+        3,
+        &state.config.process_policy,
+        ConfigTrustSource::WebApi,
+    );
     if !validation.valid {
         return (
             StatusCode::BAD_REQUEST,
@@ -193,7 +201,30 @@ pub async fn update_cla(
     Json(mut req): Json<ClaUpsertRequest>,
 ) -> Response {
     req.config.name = name.clone();
-    let validation = validate_cla_config_dry_run(&req.config, 3);
+    let modem_source = match req.config.modem_process.as_ref() {
+        Some(p) if state.cla_manager.is_local_trusted_process(p).await => {
+            ConfigTrustSource::LocalFile
+        }
+        _ => ConfigTrustSource::WebApi,
+    };
+    let cat_source = match req
+        .config
+        .cat_control
+        .as_ref()
+        .and_then(|c| c.process.as_ref())
+    {
+        Some(p) if state.cla_manager.is_local_trusted_process(p).await => {
+            ConfigTrustSource::LocalFile
+        }
+        _ => ConfigTrustSource::WebApi,
+    };
+    let validation = validate_cla_config_dry_run_with_sources(
+        &req.config,
+        3,
+        &state.config.process_policy,
+        modem_source,
+        cat_source,
+    );
     if !validation.valid {
         return (
             StatusCode::BAD_REQUEST,
@@ -258,8 +289,16 @@ fn default_preview_windows() -> usize {
 }
 
 /// Handler for `POST /api/v1/clas/validate` - Dry-run config validation & cron window preview.
-pub async fn validate_cla_dry_run(Json(req): Json<ClaValidateRequest>) -> impl IntoResponse {
-    let res = validate_cla_config_dry_run(&req.config, req.preview_windows);
+pub async fn validate_cla_dry_run(
+    State(state): State<AppState>,
+    Json(req): Json<ClaValidateRequest>,
+) -> impl IntoResponse {
+    let res = validate_cla_config_dry_run_with_policy(
+        &req.config,
+        req.preview_windows,
+        &state.config.process_policy,
+        ConfigTrustSource::WebApi,
+    );
     (StatusCode::OK, Json(res))
 }
 
@@ -425,10 +464,16 @@ pub async fn open_window_handler(
     body: Option<Json<OpenWindowRequest>>,
 ) -> Response {
     let req = body.map(|b| b.0).unwrap_or_default();
-    let duration = Duration::from_secs(req.duration_sec.unwrap_or(180).clamp(5, 3600));
+    let (duration, until_drained) = match req.duration_sec {
+        Some(0) => (Duration::from_secs(3600), true),
+        Some(sec) if req.until_drained => (Duration::from_secs(sec.clamp(5, 3600)), true),
+        Some(sec) => (Duration::from_secs(sec.clamp(5, 3600)), false),
+        None if req.until_drained => (Duration::from_secs(3600), true),
+        None => (Duration::from_secs(600), false),
+    };
     match state
         .cla_manager
-        .open_window(&name, req.peer, duration, req.until_drained)
+        .open_window(&name, req.peer, duration, until_drained)
         .await
     {
         Ok(()) => {

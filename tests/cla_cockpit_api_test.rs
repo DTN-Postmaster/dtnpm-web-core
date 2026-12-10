@@ -199,3 +199,140 @@ async fn test_cla_crud_dry_run_and_soft_session_lock() {
     let (status, _) = read_json(server.oneshot(del_req).await).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn test_open_window_duration_bounds_and_process_policy_on_update() {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    struct RecordingHandle {
+        calls: Arc<Mutex<Vec<(Duration, bool)>>>,
+    }
+
+    #[hardy_async::async_trait]
+    impl dtnpm_core::cla_supervisor::ClaRuntimeHandle for RecordingHandle {
+        async fn open_window(
+            &self,
+            _peer: Option<String>,
+            duration: Duration,
+            until_drained: bool,
+        ) -> Result<(), String> {
+            self.calls.lock().unwrap().push((duration, until_drained));
+            Ok(())
+        }
+
+        async fn shutdown_and_unregister(&self) {}
+    }
+
+    let mut cfg = dtnpm_core::config::HamConfig::default();
+    cfg.process_policy.allow_custom_binaries_from_config = true;
+    let server = TestServerBuilder::new()
+        .with_config(cfg)
+        .build()
+        .await
+        .unwrap();
+
+    // Register a CLA whose modem binary is only valid under LocalFile trust
+    let mut cla_cfg = sample_mercury_cfg("mercury-policy");
+    let local_modem = dtnpm_core::config::cla::ModemProcessConfig {
+        enabled: true,
+        preset: Default::default(),
+        binary_path: "/opt/experimental/bin/my-modem".to_string(),
+        args: vec!["-c".to_string(), "/etc/dtnpm/modem.ini".to_string()],
+        working_dir: None,
+        auto_restart: false,
+    };
+    cla_cfg.modem_process = Some(local_modem.clone());
+    server
+        .ctx
+        .cla_manager
+        .register_local_trusted_process(&local_modem)
+        .await;
+
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let mut entry = dtnpm_core::cla_manager::ManagedClaEntry::from_config(cla_cfg.clone());
+    entry.state = ClaOperationalState::IdleManual;
+    entry.runtime_handle = Some(Arc::new(RecordingHandle {
+        calls: calls.clone(),
+    }));
+    server.ctx.cla_manager.register_managed_cla(entry).await;
+
+    // 1. open-window with duration_sec=0 -> until_drained=true, 60min cap (3600s)
+    let (status, _) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/mercury-policy/open-window",
+                json!({ "peer": "STATB", "duration_sec": 0 }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 2. open-window with omitted duration_sec -> defaults to 10min (600s)
+    let (status, _) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/mercury-policy/open-window",
+                json!({ "peer": "STATB" }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 3. open-window with >3600s -> clamped to 3600s
+    let (status, _) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/mercury-policy/open-window",
+                json!({ "peer": "STATB", "duration_sec": 9999 }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    {
+        let recorded = calls.lock().unwrap();
+        assert_eq!(
+            *recorded,
+            vec![
+                (Duration::from_secs(3600), true),
+                (Duration::from_secs(600), false),
+                (Duration::from_secs(3600), false),
+            ]
+        );
+    }
+
+    // 4. PUT updating unrelated field (aliases) while keeping local-trusted modem_process intact -> OK
+    let mut updated_ok = cla_cfg.clone();
+    updated_ok.aliases = vec!["20M".to_string()];
+    let put_ok_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/clas/mercury-policy")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({ "config": updated_ok, "persist": false }).to_string(),
+        ))
+        .unwrap();
+    let (status, _) = read_json(server.oneshot(put_ok_req).await).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 5. PUT altering args on the local-trusted binary -> rejected under WebApi trust boundary
+    let mut tampered = cla_cfg;
+    if let Some(ref mut m) = tampered.modem_process {
+        m.args = vec!["--evil".to_string()];
+    }
+    let put_bad_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/clas/mercury-policy")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({ "config": tampered, "persist": false }).to_string(),
+        ))
+        .unwrap();
+    let (status, bad_json) = read_json(server.oneshot(put_bad_req).await).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_json["error"], "Validation failed");
+}

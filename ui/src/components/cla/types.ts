@@ -123,6 +123,7 @@ export interface ClaSummaryItem {
   error_detail: string | null;
   window: CoordinatorWindowStatus;
   modem_process: ModemProcessStatus;
+  cat_process?: ModemProcessStatus;
   ptt: PttTelemetryDto;
   cat: CatTelemetrySnapshot;
   tnc: TncTelemetryDto;
@@ -160,6 +161,7 @@ export interface ClaDetailResponse {
     supports_kiss_set_hardware: boolean;
     has_cat_rigctld: boolean;
     has_managed_modem: boolean;
+    has_managed_cat?: boolean;
     is_rf: boolean;
     unidirectional: boolean;
     config_locked_by_session: boolean;

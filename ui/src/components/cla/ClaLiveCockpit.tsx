@@ -98,8 +98,7 @@ export function ClaLiveCockpit({
       cancelled = true;
     };
   }, [openWindowOpen, summary.name]);
-  const [windowDuration, setWindowDuration] = useState<number>(180);
-  const [untilDrained, setUntilDrained] = useState(false);
+  const [windowDurationInput, setWindowDurationInput] = useState<string>('10');
 
   const [abortConfirmOpen, setAbortConfirmOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
@@ -494,36 +493,50 @@ export function ClaLiveCockpit({
               </div>
               <div>
                 <label class="block text-xs font-semibold mb-1">
-                  <span>Max Duration</span>
-                  <select
-                    value={untilDrained ? 'drain' : String(windowDuration)}
-                    onChange={(e) => {
-                      const v = (e.target as HTMLSelectElement).value;
-                      if (v === 'drain') {
-                        setUntilDrained(true);
-                        setWindowDuration(300);
+                  <span>Max Duration (min)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    step={1}
+                    value={windowDurationInput}
+                    onInput={(e) => {
+                      setWindowDurationInput((e.target as HTMLInputElement).value);
+                    }}
+                    onBlur={() => {
+                      const raw = windowDurationInput.trim();
+                      if (raw === '') {
+                        setWindowDurationInput('10');
+                        return;
+                      }
+                      const n = Number(raw);
+                      if (Number.isFinite(n)) {
+                        setWindowDurationInput(String(Math.min(60, Math.max(0, Math.floor(n)))));
                       } else {
-                        setUntilDrained(false);
-                        setWindowDuration(Number(v));
+                        setWindowDurationInput('10');
                       }
                     }}
-                    class="mt-1 w-full px-3 py-1.5 text-xs font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
-                  >
-                    <option value="60">60 seconds</option>
-                    <option value="180">3 minutes</option>
-                    <option value="drain">Until queue drained</option>
-                  </select>
+                    class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+                  />
                 </label>
+                <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  0 min = until queue drained (60 min max)
+                </p>
               </div>
               <div class="flex items-end gap-2">
                 <button
                   type="button"
                   onClick={async () => {
+                    const parsed = Number(windowDurationInput.trim() || '10');
+                    const clampedMin = Number.isFinite(parsed)
+                      ? Math.min(60, Math.max(0, Math.floor(parsed)))
+                      : 10;
+                    setWindowDurationInput(String(clampedMin));
                     setOpenWindowOpen(false);
                     await callAction('open-window', {
                       peer: targetPeer.trim() || null,
-                      duration_sec: windowDuration,
-                      until_drained: untilDrained,
+                      duration_sec: clampedMin === 0 ? 0 : clampedMin * 60,
+                      until_drained: clampedMin === 0,
                     });
                   }}
                   class="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white cursor-pointer"

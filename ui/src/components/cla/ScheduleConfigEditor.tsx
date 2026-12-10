@@ -18,10 +18,10 @@ interface ScheduleConfigEditorProps {
 }
 
 const CRON_PRESETS: Array<{ label: string; cron: string; duration: string }> = [
-  { label: 'Every 5 mn (1 mn)', cron: '*/5 * * * *', duration: '1mn' },
-  { label: 'Every 15 mn (3 mn)', cron: '*/15 * * * *', duration: '3mn' },
-  { label: 'Hourly at :00 (5 mn)', cron: '0 * * * *', duration: '5mn' },
-  { label: 'Hourly at :43 (1 mn, TCPCL)', cron: '43 * * * *', duration: '1mn' },
+  { label: 'Every 5 min (1 min)', cron: '*/5 * * * *', duration: '1min' },
+  { label: 'Every 15 min (3 min)', cron: '*/15 * * * *', duration: '3min' },
+  { label: 'Hourly at :00 (5 min)', cron: '0 * * * *', duration: '5min' },
+  { label: 'Hourly at :43 (1 min, TCPCL)', cron: '43 * * * *', duration: '1min' },
 ];
 
 export function ScheduleConfigEditor({

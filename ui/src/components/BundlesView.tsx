@@ -71,7 +71,7 @@ function formatBytes(bytes: number): string {
 
 function formatLifetime(secs: number): string {
   if (secs < 60) return `${secs}s`;
-  if (secs < 3600) return `${Math.round(secs / 60)}m`;
+  if (secs < 3600) return `${Math.round(secs / 60)}min`;
   if (secs < 86400) return `${(secs / 3600).toFixed(1)}h`;
   return `${(secs / 86400).toFixed(1)}d`;
 }
