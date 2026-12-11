@@ -791,7 +791,7 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     await page.getByRole('button', { name: 'Start Window' }).click();
     await expect.poll(() => openWindowPayload).toMatchObject({
       peer: 'VA3NB',
-      duration_sec: 180,
+      duration_sec: 600,
       until_drained: false,
     });
   });

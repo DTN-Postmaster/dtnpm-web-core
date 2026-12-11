@@ -16,7 +16,7 @@ Provide the Axum administration and monitoring web server, the application plugi
 - **Global Navbar (`ui/src/components/Navbar.tsx`)**: Strictly limited to primary operational workflows (`NavTabId`: `'station' | 'chat' | 'files' | 'senml' | 'send'` — `Station`, `Chat`, `Files`, `SenML`, `Send Bundle`), gated by `enabledModules` from `/api/capabilities`. Do **not** add configuration, routing, filtering, security, or diagnostic screens to the global navbar.
 - **Station Sub-Tabs (`ui/src/components/ConfigView.tsx`)**: All station administration, routing, policy, security, storage, and diagnostics live as sub-tabs inside `Station` (`StationSubTab`):
   - Order: `radio` (`Links & Radio`) → `atlas` (`Atlas`) → `routes` (`Routing (RIB)`) → `rego_routing` (`Rego Routing`, gated by `enabledModules.includes('rego_routing')`) → `security` (`BPSec Security`) → `bundles` (`Storage & Bundles`) → `logs` (`Logs & Diagnostics`) → `advanced` (`JSON Config`).
-- **Component Synchronization**: When updating shared UI components (`SecurityBadge.tsx`, `markdown.ts`, shared module views) or API types, keep `dtnpm-web-core/ui`, `dtnpm-mod-*/ui`, and `template-dtnpm-mod/ui` synchronized and free of non-English copy.
+- **Component Synchronization & Build Freshness**: Shared UI primitives (`SecurityBadge.tsx`, `utils/markdown.ts`) live canonically in `ui/src/` (imported by modules via `@dtnpm/web-core-ui/*`), while module views (`ChatView.tsx`, `FilesView.tsx`, `SenmlView.tsx`, `RegoRoutingView.tsx`) live canonically in `../dtnpm-mod-*/ui/src/` (resolved via `@dtnpm/mod-*-ui` Vite aliases in `ui/vite.config.ts`). Never copy-paste those views into `ui/src/components/`. Always rebuild `ui/dist/` (`cd ui && pnpm build`) after UI edits; enforced deterministically by `./scripts/check-parity.py` and `./scripts/check-adr-invariants.py`.
 
 ---
 
@@ -70,5 +70,7 @@ Provide the Axum administration and monitoring web server, the application plugi
 - `cargo clippy --offline --workspace --lib --bins -- -D warnings -D clippy::unwrap_used -D clippy::panic`
 - `cargo test --offline --all-features`
 - `cd ui && pnpm build && pnpm test:e2e` (verify WebUI bundle builds and all Playwright specs pass with English UI assertions)
+- `python3 ./scripts/check-adr-invariants.py .`
+- `python3 ./scripts/check-parity.py`
 - `./scripts/check-security.sh --strict`
 - `./scripts/check-coverage.sh --summary-only`

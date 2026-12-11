@@ -90,6 +90,7 @@ test.describe('Send Bundle View', () => {
       source: 'dtn://f4jxq/files',
       destination: 'dtn://f1xyz/bulletin',
       lifetime: 259200,
+      status_reports: false,
       payload: '73 de F4JXQ - CQ DTN test over VHF',
     });
 

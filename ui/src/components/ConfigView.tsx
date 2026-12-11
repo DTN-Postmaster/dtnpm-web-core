@@ -2,7 +2,7 @@ import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { BundlesView } from './BundlesView';
 import { LogsView, LogRecord } from './LogsView';
-import { RegoRoutingView } from './RegoRoutingView';
+import { RegoRoutingView } from '@dtnpm/mod-rego-routing-ui';
 import { AtlasView } from './AtlasView';
 import { MultiClaDashboard } from './cla/MultiClaDashboard';
 import { ClaDetailView, ClaDetailTab } from './cla/ClaDetailView';

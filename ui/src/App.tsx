@@ -6,9 +6,9 @@ import { ConfigView, StationConfig, ActiveService, StationSubTab } from './compo
 import { ClaConsoleEntry, ClaTelemetryItem } from './components/cla/types';
 import { ClaDetailTab } from './components/cla/ClaDetailView';
 import { SendBundleView } from './components/SendBundleView';
-import { ChatView, ChatMessage } from './components/ChatView';
-import { FilesView } from './components/FilesView';
-import { SenmlView } from './components/SenmlView';
+import { ChatView, ChatMessage } from '@dtnpm/mod-chat-ui';
+import { FilesView } from '@dtnpm/mod-files-ui';
+import { SenmlView } from '@dtnpm/mod-senml-ui';
 import { LogRecord } from './components/LogsView';
 import { playChime } from './utils/audio';
 import {

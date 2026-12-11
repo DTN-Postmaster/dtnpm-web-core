@@ -3,6 +3,10 @@ export default {
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
+    "../../dtnpm-mod-chat/ui/src/**/*.{js,ts,jsx,tsx}",
+    "../../dtnpm-mod-files/ui/src/**/*.{js,ts,jsx,tsx}",
+    "../../dtnpm-mod-senml/ui/src/**/*.{js,ts,jsx,tsx}",
+    "../../dtnpm-mod-rego-routing/ui/src/**/*.{js,ts,jsx,tsx}",
   ],
   darkMode: 'class',
   theme: {

@@ -306,7 +306,24 @@ test.describe('Station Overview & Identity', () => {
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
   });
 
-  test('navigates across all 7 station sub-tabs via segmented navigation bar and excludes Rego Routing from global navbar', async ({ page }) => {
+  test('navigates across all 8 station sub-tabs via segmented navigation bar and excludes Rego Routing from global navbar', async ({ page }) => {
+    await page.route('**/api/v1/atlas', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          node_eid: 'dtn://f4jxq/',
+          callsign: 'F4JXQ',
+          grid: null,
+          generated_at_ms: 0,
+          heard: [],
+          contacts: [],
+          groups: [],
+          routes: [],
+          truncated: false,
+        }),
+      });
+    });
     await page.route('**/api/capabilities', async (route) => {
       await route.fulfill({
         status: 200,
@@ -364,41 +381,48 @@ test.describe('Station Overview & Identity', () => {
     const subNav = page.locator('nav[aria-label="Station management sub-navigation"]');
     await expect(subNav).toBeVisible();
 
-    // Verify exact order of the 7 Station sub-tabs (Rego Routing between Routing (RIB) and BPSec Security)
+    // Verify exact order of the 8 Station sub-tabs (Atlas after Links & Radio; Rego Routing between Routing (RIB) and BPSec Security)
     const subButtons = subNav.locator('button');
-    await expect(subButtons).toHaveCount(7);
+    await expect(subButtons).toHaveCount(8);
     await expect(subButtons.nth(0)).toContainText('Links & Radio');
-    await expect(subButtons.nth(1)).toContainText('Routing (RIB)');
-    await expect(subButtons.nth(2)).toContainText('Rego Routing');
-    await expect(subButtons.nth(3)).toContainText('BPSec Security');
-    await expect(subButtons.nth(4)).toContainText('Storage & Bundles');
-    await expect(subButtons.nth(5)).toContainText('Logs & Diagnostics');
-    await expect(subButtons.nth(6)).toContainText('JSON Config');
+    await expect(subButtons.nth(1)).toContainText('Atlas');
+    await expect(subButtons.nth(2)).toContainText('Routing (RIB)');
+    await expect(subButtons.nth(3)).toContainText('Rego Routing');
+    await expect(subButtons.nth(4)).toContainText('BPSec Security');
+    await expect(subButtons.nth(5)).toContainText('Storage & Bundles');
+    await expect(subButtons.nth(6)).toContainText('Logs & Diagnostics');
+    await expect(subButtons.nth(7)).toContainText('JSON Config');
 
     // 1. Links & Radio (default)
     await expect(page.getByText('Radio Identity')).toBeVisible();
 
-    // 2. Routing (RIB)
+    // 2. Atlas
+    await subNav.getByRole('button', { name: 'Atlas' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Station Atlas — Heard Stations, Aliases & Contacts' })
+    ).toBeVisible();
+
+    // 3. Routing (RIB)
     await subNav.getByRole('button', { name: /Routing \(RIB\)/i }).click();
     await expect(page.getByRole('heading', { name: 'Static Routes' })).toBeVisible();
 
-    // 3. Rego Routing
+    // 4. Rego Routing
     await subNav.getByRole('button', { name: 'Rego Routing' }).click();
     await expect(page.getByRole('heading', { name: 'OPA / Rego Routing & Filtering' })).toBeVisible();
 
-    // 4. BPSec Security
+    // 5. BPSec Security
     await subNav.getByRole('button', { name: /BPSec Security/i }).click();
     await expect(page.getByText('BPSec Security & Authentication')).toBeVisible();
 
-    // 5. Storage & Bundles
+    // 6. Storage & Bundles
     await subNav.getByRole('button', { name: /Storage & Bundles/i }).click();
     await expect(page.locator('h1')).toContainText('Bundle Storage Inspector');
 
-    // 6. Logs & Diagnostics
+    // 7. Logs & Diagnostics
     await subNav.getByRole('button', { name: /Logs & Diagnostics/i }).click();
     await expect(page.getByRole('heading', { name: /System Log Console/i })).toBeVisible();
 
-    // 7. JSON Config
+    // 8. JSON Config
     await subNav.getByRole('button', { name: /JSON Config/i }).click();
     await expect(page.getByRole('heading', { name: 'Station JSON Configuration' })).toBeVisible();
     await expect(page.locator('pre')).toBeVisible();

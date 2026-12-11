@@ -623,4 +623,106 @@ test.describe('Interactive Chat Service & Messenger', () => {
       status_reports: true,
     });
   });
+
+  test('displays expired messages in muted greyish style instead of hiding them', async ({ page }) => {
+    const expiredMessages = [
+      {
+        id: 'exp-out-001',
+        conversation_peer: 'dtn://f4jxq/chat',
+        sender_eid: 'dtn://stata/chat',
+        recipient_eid: 'dtn://f4jxq/chat',
+        content: 'Expired outbound message',
+        direction: 'outbound',
+        status: 'sent',
+        is_read: true,
+        timestamp: 1700000000000,
+        expiry_timestamp: 1700003600000,
+        created_at: '2023-11-14T22:13:20Z',
+      },
+      {
+        id: 'exp-in-002',
+        conversation_peer: 'dtn://f4jxq/chat',
+        sender_eid: 'dtn://f4jxq/chat',
+        recipient_eid: 'dtn://stata/chat',
+        content: 'Expired inbound message',
+        direction: 'inbound',
+        status: 'received',
+        is_read: true,
+        timestamp: 1700000100000,
+        expiry_timestamp: 1700003700000,
+        created_at: '2023-11-14T22:15:00Z',
+      },
+      {
+        id: 'active-out-003',
+        conversation_peer: 'dtn://f4jxq/chat',
+        sender_eid: 'dtn://stata/chat',
+        recipient_eid: 'dtn://f4jxq/chat',
+        content: 'Active outbound message',
+        direction: 'outbound',
+        status: 'sent',
+        is_read: true,
+        timestamp: Date.now(),
+        expiry_timestamp: Date.now() + 3600000,
+        created_at: new Date().toISOString(),
+      },
+      {
+        id: 'no-expiry-004',
+        conversation_peer: 'dtn://f4jxq/chat',
+        sender_eid: 'dtn://f4jxq/chat',
+        recipient_eid: 'dtn://stata/chat',
+        content: 'No-expiry inbound message',
+        direction: 'inbound',
+        status: 'received',
+        is_read: true,
+        timestamp: 1700000200000,
+        expiry_timestamp: 0,
+        created_at: '2023-11-14T22:16:40Z',
+      },
+    ];
+
+    await page.route(/\/api\/chat\/v1\/messages\?peer=.*/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(expiredMessages),
+      });
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Chat/i }).click();
+    await page.locator('text=F4JXQ').first().click();
+
+    const expiredOutBubble = page
+      .locator('[data-expired="true"]')
+      .filter({ hasText: 'Expired outbound message' });
+    await expect(expiredOutBubble).toBeVisible();
+    await expect(expiredOutBubble).toHaveClass(/bg-slate-600\/85/);
+    await expect(expiredOutBubble).not.toHaveClass(/bg-emerald-600/);
+    await expect(
+      expiredOutBubble.locator('[role="img"][aria-label*="retained under station storage quota"]')
+    ).toBeVisible();
+
+    const expiredInBubble = page
+      .locator('[data-expired="true"]')
+      .filter({ hasText: 'Expired inbound message' });
+    await expect(expiredInBubble).toBeVisible();
+    await expect(expiredInBubble).toHaveClass(/bg-slate-100/);
+    await expect(
+      expiredInBubble.locator('[role="img"][aria-label*="retained under station storage quota"]')
+    ).toBeVisible();
+
+    const activeOutBubble = page
+      .locator('[data-expired="false"]')
+      .filter({ hasText: 'Active outbound message' });
+    await expect(activeOutBubble).toBeVisible();
+    await expect(activeOutBubble).toHaveClass(/bg-emerald-600/);
+
+    const noExpiryBubble = page
+      .locator('[data-expired="false"]')
+      .filter({ hasText: 'No-expiry inbound message' });
+    await expect(noExpiryBubble).toBeVisible();
+    await expect(
+      noExpiryBubble.locator('[role="img"][aria-label*="retained under station storage quota"]')
+    ).toHaveCount(0);
+  });
 });

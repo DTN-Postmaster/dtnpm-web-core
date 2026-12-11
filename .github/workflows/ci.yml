@@ -1,4 +1,6 @@
-# Expects sibling checkouts of dtnpm-core (`../dtnpm-core`) and hardy (`../../hardy`).
+# Expects sibling checkouts of dtnpm-core (`../dtnpm-core`), hardy (`../../hardy`),
+# and UI module repos (`../dtnpm-mod-chat`, `../dtnpm-mod-files`, `../dtnpm-mod-senml`, `../dtnpm-mod-rego-routing`)
+# for `webui-e2e`.
 name: CI
 
 on:
@@ -192,3 +194,50 @@ jobs:
         with:
           name: coverage-dtnpm-web-core
           path: dtn-postmaster/dtnpm-web-core/lcov.info
+
+  webui-e2e:
+    name: WebUI Build & Playwright E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dtnpm-mod-chat
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dtn-postmaster/dtnpm-mod-chat
+          path: dtn-postmaster/dtnpm-mod-chat
+      - name: Checkout dtnpm-mod-files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dtn-postmaster/dtnpm-mod-files
+          path: dtn-postmaster/dtnpm-mod-files
+      - name: Checkout dtnpm-mod-senml
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dtn-postmaster/dtnpm-mod-senml
+          path: dtn-postmaster/dtnpm-mod-senml
+      - name: Checkout dtnpm-mod-rego-routing
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dtn-postmaster/dtnpm-mod-rego-routing
+          path: dtn-postmaster/dtnpm-mod-rego-routing
+      - name: Checkout dtnpm-web-core
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: dtn-postmaster/dtnpm-web-core
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Install UI dependencies
+        working-directory: dtn-postmaster/dtnpm-web-core/ui
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        working-directory: dtn-postmaster/dtnpm-web-core/ui
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Build WebUI bundle
+        working-directory: dtn-postmaster/dtnpm-web-core/ui
+        run: pnpm build
+      - name: Run full Playwright E2E suite
+        working-directory: dtn-postmaster/dtnpm-web-core/ui
+        run: pnpm test:e2e
