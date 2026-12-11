@@ -8,13 +8,17 @@ const rootDir = path.resolve(__dirname, '../..');
 export default defineConfig({
   plugins: [preact()],
   resolve: {
-    alias: {
-      '@dtnpm/web-core-ui': path.resolve(__dirname, 'src'),
-      '@dtnpm/mod-chat-ui': path.resolve(rootDir, 'dtnpm-mod-chat/ui/src/index.tsx'),
-      '@dtnpm/mod-files-ui': path.resolve(rootDir, 'dtnpm-mod-files/ui/src/index.tsx'),
-      '@dtnpm/mod-senml-ui': path.resolve(rootDir, 'dtnpm-mod-senml/ui/src/index.tsx'),
-      '@dtnpm/mod-rego-routing-ui': path.resolve(rootDir, 'dtnpm-mod-rego-routing/ui/src/index.tsx'),
-    },
+    alias: [
+      { find: '@dtnpm/web-core-ui', replacement: path.resolve(__dirname, 'src') },
+      { find: '@dtnpm/mod-chat-ui', replacement: path.resolve(rootDir, 'dtnpm-mod-chat/ui/src/index.tsx') },
+      { find: '@dtnpm/mod-files-ui', replacement: path.resolve(rootDir, 'dtnpm-mod-files/ui/src/index.tsx') },
+      { find: '@dtnpm/mod-senml-ui', replacement: path.resolve(rootDir, 'dtnpm-mod-senml/ui/src/index.tsx') },
+      { find: '@dtnpm/mod-rego-routing-ui', replacement: path.resolve(rootDir, 'dtnpm-mod-rego-routing/ui/src/index.tsx') },
+      { find: 'preact/hooks', replacement: path.resolve(__dirname, 'node_modules/preact/hooks/dist/hooks.module.js') },
+      { find: 'preact/jsx-runtime', replacement: path.resolve(__dirname, 'node_modules/preact/jsx-runtime/dist/jsxRuntime.module.js') },
+      { find: 'preact/jsx-dev-runtime', replacement: path.resolve(__dirname, 'node_modules/preact/jsx-runtime/dist/jsxRuntime.module.js') },
+      { find: /^preact$/, replacement: path.resolve(__dirname, 'node_modules/preact/dist/preact.module.js') },
+    ],
     dedupe: ['preact', 'preact/hooks'],
   },
   server: {
