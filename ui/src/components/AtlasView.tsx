@@ -179,7 +179,7 @@ export function AtlasView({ canManageAdmin = true }: AtlasViewProps) {
     if (items.length === 0) {
       return (
         <p class="text-xs text-slate-500 dark:text-slate-400 italic py-2">
-          No stations heard yet. Enable Mercury <code>[beacon]</code> or listen on radio CLAs.
+          No stations heard yet. Enable Mercury beaconing or listen on radio CLAs.
         </p>
       );
     }

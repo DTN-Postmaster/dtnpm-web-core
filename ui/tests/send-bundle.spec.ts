@@ -99,7 +99,7 @@ test.describe('Send Bundle View', () => {
     await expect(page.getByText('SENT')).toBeVisible();
     await expect(page.getByText('bundle://f4jxq/1730718000/0')).toBeVisible();
     await expect(page.getByText('From (Sender): dtn://f4jxq/files')).toBeVisible();
-    await expect(page.getByText('To (Destinator): dtn://f1xyz/bulletin')).toBeVisible();
+    await expect(page.getByText('To (Recipient): dtn://f1xyz/bulletin')).toBeVisible();
   });
 
   test('copies bundle ID to clipboard on button click', async ({ page }) => {
@@ -178,7 +178,7 @@ test.describe('Send Bundle View', () => {
     expect(requestWasMultipart).toBe(true);
     await expect(page.getByText('Bundle Successfully Dispatched')).toBeVisible();
     await expect(page.getByText('bundle://f4jxq/1730718100/99')).toBeVisible();
-    await expect(page.getByText('To (Destinator): dtn://f1xyz/files')).toBeVisible();
+    await expect(page.getByText('To (Recipient): dtn://f1xyz/files')).toBeVisible();
   });
 
   test('displays validation error if message payload is empty', async ({ page }) => {
@@ -196,7 +196,7 @@ test.describe('Send Bundle View', () => {
     await expect(page.getByText('Voice Note (Opus Audio)')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start Voice Recording' })).toBeVisible();
     await expect(
-      page.getByText('High-efficiency Opus voice note compatible with dtn-android-messenger')
+      page.getByText('Opus voice note (Ogg container)')
     ).toBeVisible();
   });
 

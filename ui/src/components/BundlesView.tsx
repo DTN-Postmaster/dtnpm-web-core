@@ -890,7 +890,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
             </div>
 
             <p class="text-xs text-amber-600 dark:text-amber-400 font-medium">
-              This action will permanently delete the bundle metadata row from SQLite and remove the payload data file from disk.
+              This action will permanently delete this bundle and its payload from station storage.
             </p>
 
             <div class="flex items-center justify-end space-x-3 pt-2">

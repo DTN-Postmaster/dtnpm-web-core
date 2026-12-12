@@ -1041,7 +1041,7 @@ export function ConfigView({
                 Configure New BPSec BIB Key
               </span>
               <span class="text-[10px] text-slate-500 dark:text-slate-400">
-                Protected local file (POSIX 0600) — Secrets are never returned by the API
+                Stored in a local owner-only keystore — secrets are never shown after saving
               </span>
             </div>
 

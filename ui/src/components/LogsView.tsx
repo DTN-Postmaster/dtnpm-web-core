@@ -171,7 +171,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
                 <span
                   class={`w-2 h-2 rounded-full ${
                     sseStatus === 'connected'
-                      ? 'bg-emerald-500 animate-pulse'
+                      ? 'bg-emerald-500'
                       : sseStatus === 'connecting'
                       ? 'bg-amber-500 animate-ping'
                       : 'bg-rose-500'
@@ -271,10 +271,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
         {/* Terminal Header */}
         <div class="bg-slate-900/90 px-4 py-2 border-b border-slate-800 flex items-center justify-between select-none">
           <div class="flex items-center space-x-2">
-            <div class="w-3 h-3 rounded-full bg-rose-500/80" />
-            <div class="w-3 h-3 rounded-full bg-amber-500/80" />
-            <div class="w-3 h-3 rounded-full bg-emerald-500/80" />
-            <span class="text-slate-400 text-xs ml-2">dtnpm daemon stream</span>
+            <span class="text-slate-400 text-xs">Live log output</span>
           </div>
           <div class="text-slate-500 text-xs">
             Showing {filteredLogs.length} / {logs.length} entries

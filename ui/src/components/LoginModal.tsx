@@ -87,7 +87,7 @@ export function LoginModal({ stationCallsign, onSuccess }: LoginModalProps) {
     >
       <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 sm:p-8 space-y-6">
         <div class="flex items-center space-x-3">
-          <div class="flex items-center justify-center w-11 h-11 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 text-white shadow-md shrink-0">
+          <div class="flex items-center justify-center w-11 h-11 rounded-xl bg-emerald-600 text-white shadow-md shrink-0">
             <span class="text-2xl">🔐</span>
           </div>
           <div>

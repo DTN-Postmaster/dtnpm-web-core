@@ -398,10 +398,10 @@ export function SendBundleView({
             </p>
           </div>
 
-          {/* Destinator / Destination EID (To) */}
+          {/* Recipient / Destination EID (To) */}
           <div>
             <label for="send-dest-eid" class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
-              Destinator / Destination Endpoint ID (To) <span class="text-emerald-500">*</span>
+              Recipient / Destination Endpoint ID (To) <span class="text-emerald-500">*</span>
             </label>
             <input
               id="send-dest-eid"
@@ -753,13 +753,13 @@ export function SendBundleView({
                     <button
                       type="button"
                       onClick={startRecording}
-                      class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-700 hover:to-teal-600 text-white font-bold text-sm shadow-md flex items-center space-x-2 transition"
+                      class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md flex items-center space-x-2 transition"
                     >
                       <span>🔴</span>
                       <span>Start Voice Recording</span>
                     </button>
                     <span class="text-xs text-slate-400 mt-2">
-                      High-efficiency Opus voice note compatible with dtn-android-messenger
+                      Opus voice note (Ogg container)
                     </span>
                   </div>
                 )}
@@ -772,7 +772,7 @@ export function SendBundleView({
             <button
               type="submit"
               disabled={loading}
-              class="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-700 hover:to-teal-600 text-white font-bold text-sm shadow-md hover:shadow-lg transition flex items-center justify-center space-x-2 disabled:opacity-50"
+              class="w-full py-3 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md hover:shadow-lg transition flex items-center justify-center space-x-2 disabled:opacity-50"
             >
               {loading ? (
                 <>
@@ -829,7 +829,7 @@ export function SendBundleView({
 
               <div class="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                 <div>From (Sender): <span class="text-slate-800 dark:text-slate-200 font-semibold">{result.source}</span></div>
-                <div>To (Destinator): <span class="text-slate-800 dark:text-slate-200 font-semibold">{result.destination}</span></div>
+                <div>To (Recipient): <span class="text-slate-800 dark:text-slate-200 font-semibold">{result.destination}</span></div>
                 <div>Payload: <span class="text-slate-800 dark:text-slate-200">{result.payload_size} bytes</span></div>
                 <div>Lifetime: <span class="text-slate-800 dark:text-slate-200">{result.lifetime_secs}s</span></div>
               </div>

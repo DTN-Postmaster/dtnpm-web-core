@@ -70,7 +70,7 @@ export function Navbar({
       <header class="bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 shadow-sm sticky top-0 z-30">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-16">
           <div class="flex items-center space-x-3">
-            <div class="flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 text-white shadow-md shrink-0">
+            <div class="flex items-center justify-center w-10 h-10 rounded-xl bg-emerald-600 text-white shadow-md shrink-0">
               <span class="text-xl">📡</span>
             </div>
             <div>

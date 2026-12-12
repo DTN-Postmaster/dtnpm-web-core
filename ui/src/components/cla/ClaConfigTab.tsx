@@ -299,7 +299,7 @@ export function ClaConfigTab({
               <option value="ltp">ltp (RFC 5326 / KISS TCP / UDP)</option>
               <option value="hqfbp">hqfbp (Unidirectional FEC Broadcast)</option>
               <option value="file-cla">file-cla (Sneakernet / Spool)</option>
-              <option value="other">Other Plugin (ClaType::Other)</option>
+              <option value="other">Other Plugin (Custom)</option>
             </select>
           </div>
           <div>
@@ -1098,7 +1098,7 @@ export function ClaConfigTab({
         <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-bold text-slate-900 dark:text-white">
-              Custom Plugin Configuration (ClaType::Other — <code>{draft.type}</code>)
+              Custom Plugin Configuration (<code>{draft.type}</code>)
             </h3>
           </div>
           <textarea

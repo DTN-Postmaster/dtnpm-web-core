@@ -508,7 +508,16 @@ export function MultiClaDashboard({
                                     : 'bg-slate-100 text-slate-600 border-slate-300 dark:bg-slate-800 dark:text-slate-400'
                                 }`}
                               >
-                                <span>{status === 'connected' ? '🟢' : status === 'connecting' ? '🟡' : '🔴'}</span>
+                                <span
+                                  class={`w-2 h-2 rounded-full ${
+                                    status === 'connected'
+                                      ? 'bg-emerald-500'
+                                      : status === 'connecting'
+                                      ? 'bg-amber-500'
+                                      : 'bg-rose-500'
+                                  }`}
+                                  aria-hidden="true"
+                                />
                                 <span class="capitalize">{status}</span>
                               </span>
                               {canManageAdmin && (

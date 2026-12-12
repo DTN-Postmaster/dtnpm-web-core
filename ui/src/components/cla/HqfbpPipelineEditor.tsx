@@ -116,7 +116,7 @@ export function HqfbpPipelineEditor({
             }
             class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
           >
-            Copy from hailing-encodings
+            Copy from hailing pipeline
           </button>
         </div>
         {rawEncMode ? (
