@@ -30,6 +30,8 @@ interface ClaDetailViewProps {
   sseStatus: 'connected' | 'disconnected' | 'connecting';
   canManageAdmin: boolean;
   onConfigChanged: () => void;
+  initialOpenContact?: boolean;
+  onInitialOpenContactHandled?: () => void;
 }
 
 export function ClaDetailView({
@@ -45,6 +47,8 @@ export function ClaDetailView({
   sseStatus,
   canManageAdmin,
   onConfigChanged,
+  initialOpenContact = false,
+  onInitialOpenContactHandled,
 }: ClaDetailViewProps) {
   const [detail, setDetail] = useState<ClaDetailResponse | null>(null);
   const [loading, setLoading] = useState(!isNew);
@@ -96,6 +100,10 @@ export function ClaDetailView({
       }
     }
   };
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [claName]);
 
   useEffect(() => {
     fetchDetail(false);
@@ -487,6 +495,8 @@ export function ClaDetailView({
             canManageAdmin={canManageAdmin}
             onActionDone={() => fetchDetail(true)}
             onOpenCatLink={() => handleTabSwitch('config')}
+            initialOpenContact={initialOpenContact}
+            onInitialOpenContactHandled={onInitialOpenContactHandled}
           />
         )}
 

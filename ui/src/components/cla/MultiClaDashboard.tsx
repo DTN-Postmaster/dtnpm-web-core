@@ -24,7 +24,7 @@ interface MultiClaDashboardProps {
   telemetryByCla: Record<string, ClaTelemetryItem>;
   refreshTick?: number;
   canManageAdmin: boolean;
-  onOpenCla: (name: string, tab: ClaDetailTab) => void;
+  onOpenCla: (name: string, tab: ClaDetailTab, options?: { openContact?: boolean }) => void;
   onNewCla: () => void;
   onForceConnectPeer: (claName: string, peerTarget: string) => Promise<void>;
   connectingPeer: string | null;
@@ -202,6 +202,17 @@ export function MultiClaDashboard({
   };
 
   const triggerQuickAction = async (cla: ClaSummaryItem) => {
+    const isOpenWindowAction =
+      cla.recommended_quick_action !== 'abort' &&
+      cla.recommended_quick_action !== 'restart_modem' &&
+      cla.recommended_quick_action !== 'resume';
+    const requiresPeerPrompt = !(
+      cla.unidirectional || (cla.cla_type || '').toLowerCase() === 'hqfbp'
+    );
+    if (isOpenWindowAction && requiresPeerPrompt) {
+      onOpenCla(cla.name, 'live', { openContact: true });
+      return;
+    }
     if (
       cla.recommended_quick_action === 'abort' &&
       (cla.queue.in_flight?.progress_pct ?? 0) > 0 &&

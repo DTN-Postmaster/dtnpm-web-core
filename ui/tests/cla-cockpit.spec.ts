@@ -795,4 +795,118 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
       until_drained: false,
     });
   });
+
+  test('Open quick action opens Live Cockpit and immediately expands Open Contact Now dialog without calling open-window', async ({
+    page,
+  }) => {
+    let openWindowCalled = false;
+
+    await page.route('**/api/v1/clas/ltp-esp-a', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: mockOverview.clas[0],
+          inherited_callsign: 'STATA',
+          capabilities: {
+            has_managed_modem: false,
+            has_cat_rigctld: false,
+            supports_kiss_set_hardware: false,
+            supports_raw_command: false,
+            is_unidirectional: false,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      }),
+    );
+
+    await page.route('**/api/v1/atlas?cla=ltp-esp-a', (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          node_eid: 'dtn://stata/',
+          callsign: 'STATA',
+          generated_at_ms: Date.now(),
+          is_digipeater: false,
+          heard: [],
+          contacts: [],
+          groups: [],
+          routes: [],
+          truncated: false,
+        },
+      }),
+    );
+
+    await page.route('**/api/v1/clas/ltp-esp-a/open-window', async (route) => {
+      openWindowCalled = true;
+      await route.fulfill({ json: { status: 'ok' } });
+    });
+
+    await page.goto('/#/station/radio');
+    const card = page.locator('div.rounded-xl', { hasText: 'ltp-esp-a' }).first();
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /^Open$/i }).click();
+
+    await expect(page).toHaveURL(/#\/station\/radio\/ltp-esp-a\/live$/);
+    const dialog = page.getByRole('dialog', { name: 'Open opportunistic contact window' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel(/Target Peer/)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Start Window' })).toBeVisible();
+    expect(openWindowCalled).toBe(false);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    // Returning to the list and clicking Live Cockpit should NOT auto-open the dialog
+    await page.getByRole('button', { name: /Back to CLAs/i }).click();
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /Live Cockpit/i }).click();
+    await expect(page).toHaveURL(/#\/station\/radio\/ltp-esp-a\/live$/);
+    await expect(page.getByRole('button', { name: /Open Contact Now/i })).toBeVisible();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('Open quick action on unidirectional HQFBP CLA calls open-window directly without leaving dashboard', async ({
+    page,
+  }) => {
+    const hqfbpOverview = {
+      ...mockOverview,
+      clas: [
+        {
+          ...mockOverview.clas[1],
+          name: 'hqfbp-dw-a',
+          cla_type: 'hqfbp',
+          unidirectional: true,
+          state: 'IDLE_MANUAL',
+          error_detail: null,
+          recommended_quick_action: 'open_window',
+          tnc: { ...mockOverview.clas[1].tnc, online: true, last_error: null },
+        },
+      ],
+    };
+
+    let openWindowPayload: any = null;
+    await page.route('**/api/v1/clas', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(hqfbpOverview),
+      }),
+    );
+    await page.route('**/api/v1/clas/hqfbp-dw-a/open-window', async (route) => {
+      openWindowPayload = JSON.parse(route.request().postData() || '{}');
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":"ok"}' });
+    });
+
+    await page.goto('/#/station/radio');
+    const card = page.locator('div.rounded-xl', { hasText: 'hqfbp-dw-a' }).first();
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /^Open$/i }).click();
+
+    await expect.poll(() => openWindowPayload).toEqual({
+      duration_sec: 180,
+      until_drained: true,
+    });
+    await expect(page).toHaveURL(/#\/station\/radio$/);
+  });
 });

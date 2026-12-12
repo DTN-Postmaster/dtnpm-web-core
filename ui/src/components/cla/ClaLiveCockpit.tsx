@@ -17,6 +17,8 @@ interface ClaLiveCockpitProps {
   canManageAdmin: boolean;
   onActionDone: () => void;
   onOpenCatLink: () => void;
+  initialOpenContact?: boolean;
+  onInitialOpenContactHandled?: () => void;
 }
 
 export function ClaLiveCockpit({
@@ -28,6 +30,8 @@ export function ClaLiveCockpit({
   canManageAdmin,
   onActionDone,
   onOpenCatLink,
+  initialOpenContact = false,
+  onInitialOpenContactHandled,
 }: ClaLiveCockpitProps) {
   const { summary, capabilities, queue_items, console_backlog } = detail;
   const state = liveTelemetry?.state ?? summary.state;
@@ -73,12 +77,20 @@ export function ClaLiveCockpit({
   }, [totActive]);
 
   // Popovers & Console state
-  const [openWindowOpen, setOpenWindowOpen] = useState(false);
+  const [openWindowOpen, setOpenWindowOpen] = useState(() =>
+    Boolean(initialOpenContact && canManageAdmin),
+  );
+  useEffect(() => {
+    if (initialOpenContact && canManageAdmin) {
+      setOpenWindowOpen(true);
+      onInitialOpenContactHandled?.();
+    }
+  }, [initialOpenContact, canManageAdmin, onInitialOpenContactHandled]);
   const [targetPeer, setTargetPeer] = useState<string>(() => {
     const peers = summary.config?.peers;
     if (Array.isArray(peers) && peers.length > 0) {
       const p0 = peers[0];
-      return typeof p0 === 'string' ? p0 : p0.callsign || p0['node-id'] || '';
+      return typeof p0 === 'string' ? p0 : p0.callsign || p0['node-id'] || p0.address || '';
     }
     return '';
   });
@@ -127,7 +139,7 @@ export function ClaLiveCockpit({
   const [consoleOpen, setConsoleOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 640 : true,
   );
-  const consoleEndRef = useRef<HTMLDivElement | null>(null);
+  const consoleContainerRef = useRef<HTMLDivElement | null>(null);
   const abortDialogRef = useRef<HTMLDivElement | null>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
   const clearedMaxIdRef = useRef(0);
@@ -160,8 +172,8 @@ export function ClaLiveCockpit({
   }, [subscribeClaConsole, summary.name]);
 
   useEffect(() => {
-    if (autoScroll && consoleEndRef.current) {
-      consoleEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (autoScroll && consoleContainerRef.current) {
+      consoleContainerRef.current.scrollTop = consoleContainerRef.current.scrollHeight;
     }
   }, [consoleLines.length, autoScroll]);
 
@@ -478,7 +490,8 @@ export function ClaLiveCockpit({
                         })}
                         {(Array.isArray(summary.config?.peers) ? summary.config.peers : []).map(
                           (p: any, idx: number) => {
-                            const val = typeof p === 'string' ? p : p.callsign || p['node-id'] || '';
+                            const val =
+                              typeof p === 'string' ? p : p.callsign || p['node-id'] || p.address || '';
                             if (!val || heardCallsigns.has(String(val).toUpperCase())) return null;
                             return (
                               <option key={`cfg-${idx}-${val}`} value={val}>
@@ -862,7 +875,10 @@ export function ClaLiveCockpit({
             </div>
           </div>
 
-          <div class="h-44 overflow-y-auto rounded-xl bg-slate-950 text-slate-100 p-3 font-mono text-[11px] space-y-1">
+          <div
+            ref={consoleContainerRef}
+            class="h-44 overflow-y-auto rounded-xl bg-slate-950 text-slate-100 p-3 font-mono text-[11px] space-y-1"
+          >
             {consoleLines
               .filter((l) => consoleFilter === 'ALL' || l.tag === consoleFilter)
               .map((l) => (
@@ -882,7 +898,6 @@ export function ClaLiveCockpit({
                   <span class="text-slate-400">[{l.tag}]</span> {l.line}
                 </div>
               ))}
-            <div ref={consoleEndRef} />
           </div>
 
           {canManageAdmin && (

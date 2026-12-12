@@ -129,7 +129,14 @@ export function ConfigView({
     timeoutsRef.current.push(id);
   };
   const [internalSubTab, setInternalSubTab] = useState<StationSubTab>('radio');
+  const [openContactForCla, setOpenContactForCla] = useState<string | null>(null);
   const currentSubTab = activeSubTab || internalSubTab;
+
+  useEffect(() => {
+    if (!selectedClaName || selectedClaTab !== 'live') {
+      setOpenContactForCla(null);
+    }
+  }, [selectedClaName, selectedClaTab]);
 
   const handleSubTabSelect = (tab: StationSubTab) => {
     setInternalSubTab(tab);
@@ -614,8 +621,16 @@ export function ConfigView({
             claName={selectedClaName}
             isNew={selectedClaName === 'new'}
             activeTab={selectedClaTab}
-            onTabChange={(tab) => onSelectCla?.(selectedClaName, tab)}
-            onBack={() => onSelectCla?.(null)}
+            onTabChange={(tab) => {
+              setOpenContactForCla(null);
+              onSelectCla?.(selectedClaName, tab);
+            }}
+            onBack={() => {
+              setOpenContactForCla(null);
+              onSelectCla?.(null);
+            }}
+            initialOpenContact={openContactForCla === selectedClaName}
+            onInitialOpenContactHandled={() => setOpenContactForCla(null)}
             liveTelemetry={claTelemetryMap[selectedClaName] || null}
             lastTelemetryClientMs={lastTelemetryMsByCla[selectedClaName] ?? lastTelemetryClientMs}
             subscribeClaConsole={subscribeClaConsole}
@@ -757,7 +772,10 @@ export function ConfigView({
         telemetryByCla={claTelemetryMap}
         refreshTick={claRefreshTick}
         canManageAdmin={canManageAdmin}
-        onOpenCla={(name, tab) => onSelectCla?.(name, tab)}
+        onOpenCla={(name, tab, options) => {
+          setOpenContactForCla(options?.openContact ? name : null);
+          onSelectCla?.(name, tab);
+        }}
         onNewCla={() => onSelectCla?.('new', 'config')}
         onForceConnectPeer={handleForceConnect}
         connectingPeer={connectingPeer}
