@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { NotificationPermissionState } from '../utils/notifications';
 import { AuthState } from './LoginModal';
+import { Icon, type IconName } from './Icon';
 
 export type NavTabId = 'station' | 'chat' | 'files' | 'senml' | 'send';
 
@@ -47,12 +48,19 @@ export function Navbar({
   authState,
   onLogout,
 }: NavbarProps) {
-  const allTabs = [
-    { id: 'station' as const, label: 'Station', shortLabel: 'Station', icon: '⚙️' },
-    { id: 'chat' as const, label: 'Chat', shortLabel: 'Chat', icon: '💬', count: unreadChatCount, moduleId: 'chat' },
-    { id: 'files' as const, label: 'Files', shortLabel: 'Files', icon: '📁', count: unreadFilesCount, moduleId: 'files' },
-    { id: 'senml' as const, label: 'SenML', shortLabel: 'SenML', icon: '📊', moduleId: 'senml' },
-    { id: 'send' as const, label: 'Send Bundle', shortLabel: 'Send', icon: '✉️' },
+  const allTabs: Array<{
+    id: NavTabId;
+    label: string;
+    shortLabel: string;
+    icon: IconName;
+    count?: number;
+    moduleId?: string;
+  }> = [
+    { id: 'station', label: 'Station', shortLabel: 'Station', icon: 'settings' },
+    { id: 'chat', label: 'Chat', shortLabel: 'Chat', icon: 'message-square', count: unreadChatCount, moduleId: 'chat' },
+    { id: 'files', label: 'Files', shortLabel: 'Files', icon: 'folder', count: unreadFilesCount, moduleId: 'files' },
+    { id: 'senml', label: 'SenML', shortLabel: 'SenML', icon: 'activity', moduleId: 'senml' },
+    { id: 'send', label: 'Send Bundle', shortLabel: 'Send', icon: 'mail' },
   ];
   const tabs = enabledModules
     ? allTabs.filter((t) => !('moduleId' in t) || enabledModules.includes(t.moduleId!))
@@ -71,7 +79,7 @@ export function Navbar({
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-16">
           <div class="flex items-center space-x-3">
             <div class="flex items-center justify-center w-10 h-10 rounded-xl bg-emerald-600 text-white shadow-md shrink-0">
-              <span class="text-xl">📡</span>
+              <Icon name="radio" size={20} />
             </div>
             <div>
               <div class="flex items-center space-x-2">
@@ -132,7 +140,7 @@ export function Navbar({
                       : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50'
                   }`}
                 >
-                  <span aria-hidden="true">{tab.icon}</span>
+                  <Icon name={tab.icon} size={16} />
                   <span>{tab.label}</span>
                   {tab.count !== undefined && tab.count > 0 && (
                     <span
@@ -156,7 +164,7 @@ export function Navbar({
                 title="Install app on this device"
                 aria-label="Install PWA on this device"
               >
-                <span>📲</span>
+                <Icon name="smartphone" size={14} />
                 <span class="hidden sm:inline">Install</span>
               </button>
             )}
@@ -187,9 +195,16 @@ export function Navbar({
                     : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50'
                 }`}
               >
-                <span aria-hidden="true" class="text-base">
-                  {notificationPermission === 'denied' ? '🚫' : notificationEnabled ? '📢' : '📣'}
-                </span>
+                <Icon
+                  name={
+                    notificationPermission === 'denied'
+                      ? 'bell-off'
+                      : notificationEnabled
+                      ? 'bell-ring'
+                      : 'bell'
+                  }
+                  size={18}
+                />
               </button>
             )}
 
@@ -204,13 +219,13 @@ export function Navbar({
                   : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50'
               }`}
             >
-              <span aria-hidden="true" class="text-base">{soundEnabled ? '🔔' : '🔕'}</span>
+              <Icon name={soundEnabled ? 'volume-2' : 'volume-x'} size={18} />
             </button>
 
             {/* User identity & role badge + optional Logout */}
             {authState?.authenticated && authState.auth_mode !== 'none' && (
               <div class="flex items-center space-x-1.5 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-700/60 border border-slate-200 dark:border-slate-600 text-xs font-medium text-slate-700 dark:text-slate-200">
-                <span aria-hidden="true">👤</span>
+                <Icon name="user" size={14} />
                 <span class="font-mono font-semibold">{authState.username || 'user'}</span>
                 <span class="hidden sm:inline px-1.5 py-0.5 text-[10px] rounded bg-emerald-100 dark:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300 font-semibold">
                   {authState.roles[0] || 'Viewer'}
@@ -222,7 +237,7 @@ export function Navbar({
                     aria-label="Sign out"
                     class="ml-1 pl-1.5 border-l border-slate-300 dark:border-slate-500 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 cursor-pointer transition-colors"
                   >
-                    🚪
+                    <Icon name="log-out" size={14} />
                   </button>
                 )}
               </div>
@@ -236,7 +251,7 @@ export function Navbar({
               aria-pressed={darkMode}
               class="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors min-h-[48px] min-w-[48px] flex items-center justify-center"
             >
-              <span aria-hidden="true" class="text-base">{darkMode ? '☀️' : '🌙'}</span>
+              <Icon name={darkMode ? 'sun' : 'moon'} size={18} />
             </button>
           </div>
         </div>
@@ -260,7 +275,7 @@ export function Navbar({
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              <span class="text-base leading-none mb-1" aria-hidden="true">{tab.icon}</span>
+              <Icon name={tab.icon} size={18} className="mb-1" />
               <span class="truncate max-w-[54px]">{tab.shortLabel}</span>
               {tab.count !== undefined && tab.count > 0 && (
                 <span

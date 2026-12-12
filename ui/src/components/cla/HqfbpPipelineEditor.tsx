@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
+import { Icon } from '../Icon';
 
 const HQFBP_PIPELINE_TOKENS = [
   'gzip',
@@ -76,7 +77,7 @@ export function HqfbpPipelineEditor({
           role="alert"
           class="p-2.5 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 text-xs"
         >
-          ⚠️ <strong>ESP-NOW 250-byte MTU warning:</strong> Reed-Solomon{' '}
+          <Icon name="alert-triangle" size={14} className="mr-1" /> <strong>ESP-NOW 250-byte MTU warning:</strong> Reed-Solomon{' '}
           <code>rs(255, 233)</code> exceeds 250 bytes and will be dropped by{' '}
           <code>esp-pdu-tnc</code>. Use RaptorQ (<code>gzip, crc32, rq(dlen, 140, 2), h</code>).
         </div>

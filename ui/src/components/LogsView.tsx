@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
+import { Icon } from './Icon';
 
 export interface LogRecord {
   id: number;
@@ -156,7 +157,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
           <div>
             <div class="flex items-center space-x-3">
               <h1 class="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>📟</span> System Log Console (UTC)
+                <Icon name="terminal" size={18} className="text-slate-500 dark:text-slate-400" /> System Log Console (UTC)
               </h1>
               <div
                 class={`flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
@@ -201,7 +202,10 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
               }`}
               title="Toggle automatic scrolling to bottom on incoming logs"
             >
-              <span>{autoScroll ? '⬇️ Auto-scroll: ON' : '⏸️ Auto-scroll: PAUSED'}</span>
+              <span class="inline-flex items-center gap-1.5">
+                <Icon name={autoScroll ? 'arrow-down-to-line' : 'pause'} size={14} />
+                <span>{autoScroll ? 'Auto-scroll: ON' : 'Auto-scroll: PAUSED'}</span>
+              </span>
             </button>
 
             {/* Clear console */}
@@ -210,7 +214,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
               class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
               title="Clear visible logs from this tab"
             >
-              🗑️ Clear
+              <Icon name="trash-2" size={14} /> Clear
             </button>
 
             {/* Export logs */}
@@ -220,7 +224,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
               class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors flex items-center space-x-1.5 shadow-sm"
               title="Download displayed logs as text file"
             >
-              <span>💾 Export (.txt)</span>
+              <span class="inline-flex items-center gap-1.5"><Icon name="download" size={14} /> Export (.txt)</span>
             </button>
           </div>
         </div>
@@ -259,7 +263,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
                 title="Clear search"
                 aria-label="Clear search"
               >
-                ✕
+                <Icon name="x" size={14} />
               </button>
             )}
           </div>
@@ -288,7 +292,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
         >
           {loading ? (
             <div class="h-full flex items-center justify-center text-slate-400 space-x-2">
-              <span class="animate-spin">⏳</span>
+              <Icon name="loader-2" size={18} className="animate-spin" />
               <span>Loading log history...</span>
             </div>
           ) : error ? (
@@ -297,7 +301,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
             </div>
           ) : filteredLogs.length === 0 ? (
             <div class="h-full flex flex-col items-center justify-center text-slate-500 space-y-2">
-              <span class="text-3xl">📭</span>
+              <Icon name="inbox" size={32} className="text-slate-600" />
               <span>No log records match current filters</span>
               {searchQuery && (
                 <button

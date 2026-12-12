@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState, useRef, useEffect } from 'preact/hooks';
+import { Icon } from '../Icon';
 import { ScheduleConfigEditor, ScheduleValue } from './ScheduleConfigEditor';
 
 interface ClaPeersScheduleTabProps {
@@ -386,7 +387,7 @@ export function ClaPeersScheduleTab({
                           onClick={() => triggerCallNow(callsign)}
                           class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer disabled:opacity-50"
                         >
-                          {callingPeer === callsign ? 'Calling...' : '⚡ Call Now'}
+                          {callingPeer === callsign ? 'Calling...' : <span class="inline-flex items-center gap-1"><Icon name="zap" size={13} /> Call Now</span>}
                         </button>
                       )}
                       {canManageAdmin && (

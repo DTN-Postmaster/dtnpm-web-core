@@ -129,8 +129,8 @@ test.describe('Send Bundle View', () => {
     await expect(copyBtn).toBeVisible();
     await copyBtn.click();
 
-    // Verify button changes text to "Copied! ✓"
-    await expect(page.getByText('Copied! ✓')).toBeVisible();
+    // Verify button changes text to "Copied!"
+    await expect(page.getByText('Copied!')).toBeVisible();
   });
 
   test('submits a binary file bundle and displays the returned bundle ID', async ({ page }) => {

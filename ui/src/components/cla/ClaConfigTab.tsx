@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
+import { Icon } from '../Icon';
 import { DiscoveredKissEndpoint } from './types';
 import { HqfbpPipelineEditor } from './HqfbpPipelineEditor';
 import { ModemCatSection } from './ModemCatSection';
@@ -163,17 +164,17 @@ export function ClaConfigTab({
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        setTcpProbeMsg(`✕ Probe failed: ${errData.error || `HTTP ${res.status}`}`);
+        setTcpProbeMsg(`Probe failed: ${errData.error || `HTTP ${res.status}`}`);
         return;
       }
       const data = await res.json();
       setTcpProbeMsg(
         data.reachable
-          ? `✓ Reachable (${data.latency_ms} ms)`
-          : `✕ Unreachable: ${data.error || 'failed'}`,
+          ? `Reachable (${data.latency_ms} ms)`
+          : `Unreachable: ${data.error || 'failed'}`,
       );
     } catch (e: any) {
-      setTcpProbeMsg(`✕ Error: ${e.message}`);
+      setTcpProbeMsg(`Error: ${e.message}`);
     }
   };
 
@@ -188,19 +189,19 @@ export function ClaConfigTab({
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        setCatProbeMsg(`✕ CAT failed: ${errData.error || `HTTP ${res.status}`}`);
+        setCatProbeMsg(`CAT failed: ${errData.error || `HTTP ${res.status}`}`);
         return;
       }
       const data = await res.json();
       setCatProbeMsg(
         data.reachable
-          ? `✓ CAT Online: ${data.s_meter || 'S?'} (${data.rssi_dbm ?? '?'} dBm) · ${
+          ? `CAT Online: ${data.s_meter || 'S?'} (${data.rssi_dbm ?? '?'} dBm) · ${
               data.freq_hz != null ? `${(data.freq_hz / 1e6).toFixed(4)} MHz` : '--'
             } ${data.mode || ''}`
-          : `✕ CAT Offline: ${data.error || 'unreachable'}`,
+          : `CAT Offline: ${data.error || 'unreachable'}`,
       );
     } catch (e: any) {
-      setCatProbeMsg(`✕ Error: ${e.message}`);
+      setCatProbeMsg(`Error: ${e.message}`);
     }
   };
 
@@ -258,7 +259,7 @@ export function ClaConfigTab({
           role="status"
           class="p-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 text-xs font-medium"
         >
-          🔒 End the active session to modify network ports or the CLA engine. APRS aliases and peers remain editable.
+          <span class="inline-flex items-center gap-1.5"><Icon name="lock" size={14} /> End the active session to modify network ports or the CLA engine. APRS aliases and peers remain editable.</span>
         </div>
       )}
 
@@ -724,7 +725,7 @@ export function ClaConfigTab({
                         onClick={handleMdnsScan}
                         class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200 hover:bg-sky-100 cursor-pointer disabled:opacity-50"
                       >
-                        {mdnsLoading ? 'Scanning...' : '🔍 Scan mDNS / Avahi'}
+                        {mdnsLoading ? 'Scanning...' : <span class="inline-flex items-center gap-1"><Icon name="search" size={13} /> Scan mDNS / Avahi</span>}
                       </button>
                       <button
                         type="button"
@@ -769,7 +770,7 @@ export function ClaConfigTab({
                             }}
                             class="px-2.5 py-1 text-[11px] font-mono rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 cursor-pointer"
                           >
-                            <span aria-hidden="true">📡</span> {ep.label}
+                            <Icon name="radio" size={13} /> {ep.label}
                           </button>
                         ))}
                       </div>

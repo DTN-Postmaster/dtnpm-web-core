@@ -163,7 +163,7 @@ test.describe('Station Overview & Identity', () => {
     // Check hand button exists
     const connectBtn = page.locator('button:has-text("Connect")');
     await expect(connectBtn).toBeVisible();
-    await expect(connectBtn).toContainText('✋');
+    await expect(connectBtn).toContainText('Connect');
 
     // Click connect
     await connectBtn.click();

@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
+import { Icon } from '../Icon';
 import { ClaConsoleEntry, ClaDetailResponse, ClaTelemetryItem } from './types';
 import { ClaStatusBadge, PttBadge } from './ClaStatusBadge';
 import { EspHardwareDrawer } from './EspHardwareDrawer';
@@ -294,7 +295,7 @@ export function ClaLiveCockpit({
           aria-live="assertive"
           class="p-3.5 rounded-xl border-2 border-amber-500 bg-amber-50 dark:bg-amber-950/70 text-amber-950 dark:text-amber-100 text-xs font-semibold flex items-center gap-2"
         >
-          <span aria-hidden="true">⚠️</span>
+          <Icon name="alert-triangle" size={16} className="text-amber-600 dark:text-amber-400" />
           <span>
             Real-time telemetry stream interrupted with BPA node ({ageSec}s ago). Displayed PTT state is no longer guaranteed.
           </span>
@@ -308,7 +309,7 @@ export function ClaLiveCockpit({
           class="p-3.5 rounded-xl border border-yellow-400 bg-yellow-50 dark:bg-yellow-950/50 text-yellow-950 dark:text-yellow-100 text-xs flex flex-wrap items-center justify-between gap-3"
         >
           <span>
-            ⏸ <strong>Session manually interrupted</strong> — Schedule suspended to prevent empty call loops.
+            <span class="inline-flex items-center gap-1.5"><Icon name="pause" size={14} /> <strong>Session manually interrupted</strong> — Schedule suspended to prevent empty call loops.</span>
           </span>
           {canManageAdmin && (
             <button
@@ -330,7 +331,7 @@ export function ClaLiveCockpit({
           class="p-3.5 rounded-xl border-2 border-red-600 bg-red-50 dark:bg-red-950/60 text-red-900 dark:text-red-100 text-xs flex flex-wrap items-center justify-between gap-3"
         >
           <span>
-            ✕ <strong>TNC / Modem Error:</strong> {summary.error_detail || tnc.last_error || 'Connection refused'}
+            <span class="inline-flex items-center gap-1.5"><Icon name="x" size={14} /> <strong>TNC / Modem Error:</strong> {summary.error_detail || tnc.last_error || 'Connection refused'}</span>
           </span>
           {canManageAdmin && capabilities.has_managed_modem && (
             <button
@@ -395,7 +396,7 @@ export function ClaLiveCockpit({
                   totActive ? 'ring-4 ring-red-400 animate-pulse' : ''
                 }`}
               >
-                ⏹ Abort / Cut {state === 'CONNECTED' ? 'Session' : ''}
+                <span class="inline-flex items-center gap-1.5"><Icon name="square" size={13} /> Abort / Cut {state === 'CONNECTED' ? 'Session' : ''}</span>
               </button>
             )}
 
@@ -406,7 +407,7 @@ export function ClaLiveCockpit({
                 onClick={() => setOpenWindowOpen(!openWindowOpen)}
                 class="w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-700 hover:bg-emerald-800 transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
               >
-                ⚡ Open Contact Now
+                <span class="inline-flex items-center gap-1.5"><Icon name="zap" size={13} /> Open Contact Now</span>
               </button>
             )}
 
@@ -428,7 +429,7 @@ export function ClaLiveCockpit({
                 onClick={() => callAction('restart-modem')}
                 class="w-full sm:w-auto min-h-12 px-4 py-2.5 rounded-xl font-semibold text-xs border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
               >
-                🔄 Restart Modem CLI
+                <span class="inline-flex items-center gap-1.5"><Icon name="refresh-cw" size={13} /> Restart Modem CLI</span>
               </button>
             )}
           </div>
@@ -616,7 +617,7 @@ export function ClaLiveCockpit({
             </div>
           ) : !cat.online ? (
             <div class="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 text-amber-900 dark:text-amber-200 text-xs">
-              <span aria-hidden="true">⚠</span> CAT offline ({summary.config?.['cat-control']?.['rigctld-addr'] || ':4532'}) — Modem telemetry remains active.
+              <Icon name="alert-triangle" size={14} className="text-amber-600 dark:text-amber-400 mr-1" /> CAT offline ({summary.config?.['cat-control']?.['rigctld-addr'] || ':4532'}) — Modem telemetry remains active.
             </div>
           ) : (
             <div class="space-y-2 text-xs font-mono" aria-live="off">

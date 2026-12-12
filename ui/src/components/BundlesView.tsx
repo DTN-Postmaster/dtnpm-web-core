@@ -2,6 +2,7 @@ import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import { renderMarkdown } from '../utils/markdown';
 import { SecurityBadge } from './SecurityBadge';
+import { Icon } from './Icon';
 
 export interface BundleSummary {
   id: string;
@@ -269,7 +270,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <span>📦</span>
+            <Icon name="package" size={20} className="text-slate-500 dark:text-slate-400" />
             <span>Bundle Storage Inspector</span>
           </h1>
           <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -286,7 +287,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
             disabled={loading}
             class="px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors flex items-center space-x-2"
           >
-            <span class={loading ? 'animate-spin' : ''}>🔄</span>
+            <Icon name="refresh-cw" size={14} className={loading ? 'animate-spin' : ''} />
             <span>Refresh</span>
           </button>
         </div>
@@ -295,7 +296,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
       {/* Action Notification */}
       {actionSuccess && (
         <div aria-live="polite" class="p-3 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-300 text-sm flex items-center justify-between">
-          <span>✓ {actionSuccess}</span>
+          <span class="inline-flex items-center gap-1.5"><Icon name="check" size={14} /> {actionSuccess}</span>
           <button
             onClick={() => setActionSuccess(null)}
             class="text-xs text-emerald-600 dark:text-emerald-400 hover:underline"
@@ -308,7 +309,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
       {/* Global Error */}
       {error && (
         <div role="alert" class="p-4 bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-800 rounded-lg text-red-800 dark:text-red-300 text-sm">
-          ⚠️ {error}
+          <span class="inline-flex items-center gap-1.5"><Icon name="alert-triangle" size={14} /> {error}</span>
         </div>
       )}
 
@@ -316,7 +317,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
       <div class="bg-white dark:bg-slate-800 rounded-xl p-4 shadow-sm border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row gap-3 items-center justify-between">
         <div class="relative w-full sm:w-96">
           <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-slate-400" aria-hidden="true">
-            🔍
+            <Icon name="search" size={14} className="text-slate-400" />
           </span>
           <input
             type="text"
@@ -359,7 +360,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
           </div>
         ) : filteredBundles.length === 0 ? (
           <div class="p-16 text-center text-slate-500 dark:text-slate-400">
-            <div class="text-4xl mb-3">📭</div>
+            <div class="mb-3 flex justify-center"><Icon name="inbox" size={36} className="text-slate-300 dark:text-slate-600" /></div>
             <div class="text-base font-medium">No bundles found</div>
             <div class="text-xs text-slate-400 dark:text-slate-500 mt-1">
               {bundles.length === 0
@@ -415,7 +416,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                           title="Copy Full Bundle ID"
                           class="p-0.5 hover:text-emerald-500 text-slate-400 transition-colors flex-shrink-0"
                         >
-                          📋
+                          <Icon name="copy" size={14} />
                         </button>
                       </div>
                     </td>
@@ -441,7 +442,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                         title="Inspect bundle details and payload"
                         class="px-2.5 py-1 text-xs font-medium rounded border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
                       >
-                        🔍 Inspect
+                        <span class="inline-flex items-center gap-1"><Icon name="search" size={13} /> Inspect</span>
                       </button>
 
                       {/* Download payload link */}
@@ -451,7 +452,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                         title="Download raw payload"
                         class="inline-block px-2.5 py-1 text-xs font-medium rounded border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
                       >
-                        ⬇️
+                        <Icon name="download" size={14} />
                       </a>
 
                       {/* Delete button */}
@@ -461,7 +462,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                           title="Delete bundle from storage"
                           class="px-2.5 py-1 text-xs font-medium rounded border border-red-200 dark:border-red-900/60 hover:bg-red-50 dark:hover:bg-red-950/50 text-red-600 dark:text-red-400 transition-colors"
                         >
-                          🗑️
+                          <Icon name="trash-2" size={14} />
                         </button>
                       )}
                     </td>
@@ -485,7 +486,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
             {/* Modal Header */}
             <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50">
               <div class="flex items-center space-x-3">
-                <span class="text-2xl" aria-hidden="true">📦</span>
+                <Icon name="package" size={20} className="text-slate-500 dark:text-slate-400" />
                 <div>
                   <h3 id="bundle-inspector-title" class="text-lg font-bold text-slate-900 dark:text-white">Bundle Inspector</h3>
                   <div class="text-xs font-mono text-slate-500 dark:text-slate-400 truncate max-w-md">
@@ -501,7 +502,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                 aria-label="Close modal"
                 class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl font-bold p-1 rounded-lg"
               >
-                ✕
+                <Icon name="x" size={18} />
               </button>
             </div>
 
@@ -513,7 +514,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                 </div>
               ) : detailError ? (
                 <div class="p-4 bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-800 rounded-lg text-red-800 dark:text-red-300 text-sm">
-                  ⚠️ {detailError}
+                  <span class="inline-flex items-center gap-1.5"><Icon name="alert-triangle" size={14} /> {detailError}</span>
                 </div>
               ) : bundleDetail ? (
                 <div class="space-y-6">
@@ -586,7 +587,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                   {bundleDetail.routing_extensions && (
                     <div class="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
                       <div class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
-                        🛰️ Routing Extension Blocks
+                        <span class="inline-flex items-center gap-1.5"><Icon name="route" size={14} /> Routing Extension Blocks</span>
                       </div>
                       {bundleDetail.routing_extensions.hop_count && (
                         <div class="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800">
@@ -640,7 +641,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                   <div>
                     <div class="flex items-center justify-between mb-2">
                       <div class="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <span>📄</span>
+                        <Icon name="file-text" size={14} />
                         <span>Payload Content</span>
                       </div>
 
@@ -718,7 +719,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                           </div>
                         ) : bundleDetail.mime_type.startsWith('audio/') ? (
                           <div class="flex flex-col items-center justify-center p-6 space-y-4">
-                            <div class="text-4xl">🎙️</div>
+                            <div class="flex justify-center"><Icon name="mic" size={36} className="text-slate-400" /></div>
                             <audio
                               controls
                               class="w-full max-w-md"
@@ -745,7 +746,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                                 onClick={() => copyToClipboard(bundleDetail.payload_preview || '')}
                                 class="hover:text-emerald-500"
                               >
-                                📋 Copy JSON
+                                <span class="inline-flex items-center gap-1"><Icon name="copy" size={13} /> Copy JSON</span>
                               </button>
                             </div>
                             <pre class="font-mono text-xs text-slate-900 dark:text-slate-200 bg-slate-100 dark:bg-slate-950 p-4 rounded-lg overflow-x-auto max-h-96">
@@ -766,7 +767,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                                 onClick={() => copyToClipboard(bundleDetail.payload_preview || '')}
                                 class="hover:text-emerald-500"
                               >
-                                📋 Copy Text
+                                <span class="inline-flex items-center gap-1"><Icon name="copy" size={13} /> Copy Text</span>
                               </button>
                             </div>
                             {bundleDetail.mime_type === 'text/markdown' ? (
@@ -804,7 +805,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                             onClick={() => copyToClipboard(bundleDetail.hex_dump || '')}
                             class="hover:text-emerald-400"
                           >
-                            📋 Copy Hex
+                            <span class="inline-flex items-center gap-1"><Icon name="copy" size={13} /> Copy Hex</span>
                           </button>
                         </div>
                         <pre class="font-mono text-xs text-emerald-400 bg-slate-950 overflow-x-auto max-h-96 select-text">
@@ -837,7 +838,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                     onClick={() => setBundleToDelete(bundleDetail)}
                     class="px-3 py-1.5 text-xs font-medium rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 border border-red-300 dark:border-red-900/60 transition-colors"
                   >
-                    🗑️ Delete from Storage
+                    <span class="inline-flex items-center gap-1.5"><Icon name="trash-2" size={14} /> Delete from Storage</span>
                   </button>
                 )}
               </div>
@@ -848,7 +849,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                     download
                     class="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors flex items-center space-x-2"
                   >
-                    <span>⬇️</span>
+                    <Icon name="download" size={14} />
                     <span>Download Payload</span>
                   </a>
                 )}
@@ -877,7 +878,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
         >
           <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 max-w-md w-full p-6 space-y-4 animate-in fade-in duration-150">
             <div class="flex items-center space-x-3 text-red-600 dark:text-red-400">
-              <span class="text-3xl" aria-hidden="true">⚠️</span>
+              <Icon name="alert-triangle" size={28} className="text-amber-500" />
               <h3 id="delete-bundle-title" class="text-lg font-bold text-slate-900 dark:text-white">Delete Bundle?</h3>
             </div>
 
@@ -906,7 +907,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                 disabled={deleting}
                 class="px-4 py-2 text-xs font-semibold rounded-lg bg-red-600 hover:bg-red-500 text-white shadow-sm transition-colors flex items-center space-x-2"
               >
-                {deleting && <span class="animate-spin">🔄</span>}
+                {deleting && <Icon name="loader-2" size={14} className="animate-spin" />}
                 <span>{deleting ? 'Deleting...' : 'Confirm Delete'}</span>
               </button>
             </div>

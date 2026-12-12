@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
+import { Icon } from './Icon';
 
 interface SendBundleViewProps {
   stationNodeId?: string;
@@ -364,7 +365,7 @@ export function SendBundleView({
         <div class="p-6 border-b border-slate-100 dark:border-slate-700">
           <div class="flex items-center space-x-3">
             <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-xl">
-              ✉️
+              <Icon name="mail" size={20} className="text-emerald-600 dark:text-emerald-400" />
             </div>
             <div>
               <h2 class="text-xl font-bold text-slate-900 dark:text-white">
@@ -421,7 +422,7 @@ export function SendBundleView({
           <div>
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <label for="send-lifetime-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                ⏱️ Bundle Lifetime (Seconds)
+                Bundle Lifetime (Seconds)
               </label>
               {/* Quick duration presets */}
               <div class="flex items-center space-x-1">
@@ -475,7 +476,7 @@ export function SendBundleView({
               aria-expanded={showRoutingOpts}
               class="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"
             >
-              <span>🛰️ Routing Extension Blocks (Optional)</span>
+              <span class="inline-flex items-center gap-1.5"><Icon name="route" size={14} /> Routing Extension Blocks (Optional)</span>
               <span class="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
                 {showRoutingOpts ? 'Hide ▲' : 'Configure ▼'}
               </span>
@@ -559,7 +560,7 @@ export function SendBundleView({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                 }`}
               >
-                📝 Text Message
+                <span class="inline-flex items-center gap-1.5"><Icon name="file-text" size={14} /> Text Message</span>
               </button>
               <button
                 type="button"
@@ -571,7 +572,7 @@ export function SendBundleView({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                 }`}
               >
-                📎 Binary / File Attachment
+                <span class="inline-flex items-center gap-1.5"><Icon name="paperclip" size={14} /> Binary / File Attachment</span>
               </button>
               <button
                 type="button"
@@ -583,7 +584,7 @@ export function SendBundleView({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                 }`}
               >
-                🎙️ Voice Note / Audio
+                <span class="inline-flex items-center gap-1.5"><Icon name="mic" size={14} /> Voice Note / Audio</span>
               </button>
             </div>
           </div>
@@ -624,7 +625,7 @@ export function SendBundleView({
                   }}
                 />
                 <label for="file-upload" class="cursor-pointer flex flex-col items-center">
-                  <span class="text-3xl mb-2">📁</span>
+                  <span class="mb-2"><Icon name="upload" size={28} className="text-slate-400" /></span>
                   <span class="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
                     Click to browse file
                   </span>
@@ -642,7 +643,7 @@ export function SendBundleView({
                         onClick={() => setSelectedFile(null)}
                         class="text-red-500 hover:text-red-700 ml-1 font-bold"
                       >
-                        ✕
+                        <Icon name="x" size={14} />
                       </button>
                     </div>
 
@@ -683,7 +684,7 @@ export function SendBundleView({
 
               {recordingError && (
                 <div class="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs text-amber-700 dark:text-amber-300 flex items-center space-x-2">
-                  <span>⚠️</span>
+                  <Icon name="alert-triangle" size={16} />
                   <span>{recordingError}</span>
                 </div>
               )}
@@ -711,7 +712,7 @@ export function SendBundleView({
                         onClick={stopRecording}
                         class="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow flex items-center space-x-2 transition"
                       >
-                        <span>⏹️</span>
+                        <Icon name="square" size={14} />
                         <span>Stop Recording</span>
                       </button>
                       <button
@@ -727,7 +728,7 @@ export function SendBundleView({
                   /* Recorded Audio Preview State */
                   <div class="flex flex-col items-center space-y-4">
                     <div class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
-                      <span>✓</span>
+                      <Icon name="check" size={14} />
                       <span>Audio Captured</span>
                     </div>
 
@@ -742,20 +743,20 @@ export function SendBundleView({
                       onClick={resetVoice}
                       class="px-4 py-1.5 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 flex items-center space-x-1.5 transition"
                     >
-                      <span>🔄</span>
+                      <Icon name="refresh-cw" size={14} />
                       <span>Discard & Record Again</span>
                     </button>
                   </div>
                 ) : (
                   /* Initial Idle State */
                   <div class="flex flex-col items-center">
-                    <span class="text-4xl mb-3">🎙️</span>
+                    <span class="mb-3"><Icon name="mic" size={36} className="text-slate-400" /></span>
                     <button
                       type="button"
                       onClick={startRecording}
                       class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md flex items-center space-x-2 transition"
                     >
-                      <span>🔴</span>
+                      <span class="w-2.5 h-2.5 rounded-full bg-rose-300" aria-hidden="true" />
                       <span>Start Voice Recording</span>
                     </button>
                     <span class="text-xs text-slate-400 mt-2">
@@ -781,7 +782,7 @@ export function SendBundleView({
                 </>
               ) : (
                 <>
-                  <span>🚀</span>
+                  <Icon name="send" size={16} />
                   <span>Transmit Bundle</span>
                 </>
               )}
@@ -792,7 +793,7 @@ export function SendBundleView({
         {/* Feedback Area */}
         {error && (
           <div class="mx-6 mb-6 p-4 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 text-sm flex items-start gap-3">
-            <span class="text-lg">❌</span>
+            <Icon name="x-circle" size={18} className="text-rose-600 dark:text-rose-400" />
             <div>
               <div class="font-bold">Transmission Failed</div>
               <div class="text-xs mt-1 text-red-700 dark:text-red-300">{error}</div>
@@ -804,7 +805,7 @@ export function SendBundleView({
           <div class="mx-6 mb-6 p-5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100 space-y-3">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-2 font-bold text-sm text-emerald-700 dark:text-emerald-300">
-                <span class="text-lg">✅</span>
+                <Icon name="check-circle-2" size={18} className="text-emerald-600 dark:text-emerald-400" />
                 <span>Bundle Successfully Dispatched</span>
               </div>
               <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900 font-semibold text-emerald-800 dark:text-emerald-200">
@@ -820,7 +821,7 @@ export function SendBundleView({
                   onClick={copyBundleId}
                   class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-[11px] font-sans font-medium text-slate-700 dark:text-slate-300 transition"
                 >
-                  {copied ? 'Copied! ✓' : 'Copy Key'}
+                  {copied ? <span class="inline-flex items-center gap-1">Copied! <Icon name="check" size={13} /></span> : 'Copy Key'}
                 </button>
               </div>
               <div class="text-emerald-600 dark:text-emerald-400 break-all select-all font-semibold">

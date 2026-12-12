@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
+import { Icon, type IconName } from '../Icon';
 import {
   ClaOverviewListResponse,
   ClaSummaryItem,
@@ -271,7 +272,7 @@ export function MultiClaDashboard({
       {/* Header & Health Summary */}
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700 pb-4">
         <div class="flex items-center space-x-2">
-          <span class="text-lg" aria-hidden="true">📡</span>
+          <Icon name="radio" size={18} className="text-slate-500 dark:text-slate-400" />
           <h3 class="text-base font-bold text-slate-900 dark:text-white">
             Convergence Layer Adapters (CLAs)
           </h3>
@@ -282,14 +283,14 @@ export function MultiClaDashboard({
 
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <span class="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 font-semibold border border-emerald-200 dark:border-emerald-800">
-            ✓ {nodeSummary.active_count} Online
+            <span class="inline-flex items-center gap-1"><Icon name="check" size={13} /> {nodeSummary.active_count} Online</span>
           </span>
           <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-semibold border border-slate-200 dark:border-slate-700">
             ◷ {nodeSummary.scheduled_idle_count} Idle (Cron)
           </span>
           {nodeSummary.error_count > 0 && (
             <span class="px-2.5 py-1 rounded-lg bg-red-100 dark:bg-red-950 text-red-900 dark:text-red-200 font-bold border border-red-300 dark:border-red-700">
-              ⚠ {nodeSummary.error_count} Link Error
+              <span class="inline-flex items-center gap-1"><Icon name="alert-triangle" size={13} /> {nodeSummary.error_count} Link Error</span>
             </span>
           )}
           <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-mono">
@@ -345,14 +346,22 @@ export function MultiClaDashboard({
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredClas.map((cla) => {
             const rawCfg = cla.config || {};
+            const quickIcon: IconName =
+              cla.recommended_quick_action === 'abort'
+                ? 'square'
+                : cla.recommended_quick_action === 'restart_modem'
+                ? 'refresh-cw'
+                : cla.recommended_quick_action === 'resume'
+                ? 'play'
+                : 'zap';
             const quickLabel =
               cla.recommended_quick_action === 'abort'
-                ? '⏹ Abort'
+                ? 'Abort'
                 : cla.recommended_quick_action === 'restart_modem'
-                ? '🔄 Restart'
+                ? 'Restart'
                 : cla.recommended_quick_action === 'resume'
-                ? '▶ Resume'
-                : '⚡ Open';
+                ? 'Resume'
+                : 'Open';
 
             return (
               <div
@@ -383,7 +392,7 @@ export function MultiClaDashboard({
                   ))}
                   {cla.queue.high_queue_warning && (
                     <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-900 border border-amber-300">
-                      ⚠ High Queue ({cla.queue.queued_bundles} bdl)
+                      <span class="inline-flex items-center gap-1"><Icon name="alert-triangle" size={12} /> High Queue ({cla.queue.queued_bundles} bdl)</span>
                     </span>
                   )}
                 </div>
@@ -448,7 +457,7 @@ export function MultiClaDashboard({
                           : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                       }`}
                     >
-                      {quickLabel}
+                      <span class="inline-flex items-center gap-1"><Icon name={quickIcon} size={13} /> {quickLabel}</span>
                     </button>
                   )}
                 </div>
@@ -465,14 +474,14 @@ export function MultiClaDashboard({
                         }`}
                       >
                         <span>
-                          {connectMessage.success ? '✓' : '⚠️'} {connectMessage.text}
+                          <span class="inline-flex items-center gap-1"><Icon name={connectMessage.success ? 'check' : 'alert-triangle'} size={13} /> {connectMessage.text}</span>
                         </span>
                         <button
                           type="button"
                           onClick={onDismissConnectMessage}
                           class="text-xs hover:underline ml-2 cursor-pointer"
                         >
-                          ✕
+                          <Icon name="x" size={13} />
                         </button>
                       </div>
                     )}
@@ -527,7 +536,11 @@ export function MultiClaDashboard({
                                   disabled={isConnecting}
                                   class="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 cursor-pointer disabled:opacity-50"
                                 >
-                                  <span>{isConnecting ? '⏳' : '✋'}</span>{' '}
+                                  <Icon
+                                    name={isConnecting ? 'loader-2' : 'plug'}
+                                    size={12}
+                                    className={isConnecting ? 'animate-spin' : ''}
+                                  />{' '}
                                   <span>{isConnecting ? 'Connecting...' : 'Connect'}</span>
                                 </button>
                               )}

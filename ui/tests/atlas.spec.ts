@@ -227,7 +227,7 @@ test.describe('Station Atlas UI', () => {
     await page.route('**/api/v1/atlas', async (route) => {
       await route.fulfill({ json: makeLocalAtlasSnapshot(true) });
     });
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh', exact: true }).last().click();
     await expect(page.getByRole('button', { name: 'Query STATB' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Query STATB' }).click();

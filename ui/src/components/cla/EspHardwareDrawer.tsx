@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
+import { Icon } from '../Icon';
 
 const ESP_PHY_RATES = [
   '1m',
@@ -119,7 +120,7 @@ export function EspHardwareDrawer({
               </div>
               {espLongRangeSelected && (
                 <p class="text-[11px] text-amber-700 dark:text-amber-300">
-                  ⚠️ 802.11LR mode requires both peers to configure an <code>lr-*</code> rate.
+                  <Icon name="alert-triangle" size={14} className="mr-1" /> 802.11LR mode requires both peers to configure an <code>lr-*</code> rate.
                 </p>
               )}
               <button

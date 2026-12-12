@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
+import { Icon } from './Icon';
 
 export interface AtlasHeardItem {
   callsign: string;
@@ -355,7 +356,7 @@ export function AtlasView({ canManageAdmin = true }: AtlasViewProps) {
       <div class="bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-xs border border-slate-200 dark:border-slate-700">
         <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-700">
           <div class="flex items-center space-x-2">
-            <span class="text-xl">🗺️</span>
+            <Icon name="map" size={20} className="text-slate-500 dark:text-slate-400" />
             <div>
               <h3 class="text-base font-bold text-slate-900 dark:text-white">
                 Station Atlas — Heard Stations, Aliases & Contacts

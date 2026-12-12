@@ -258,9 +258,9 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     page,
   }) => {
     await page.goto('/#/station/radio');
-    await expect(page.getByText('✓ 1 Online')).toBeVisible();
-    await expect(page.getByText('⚠ 1 Link Error')).toBeVisible();
-    await expect(page.getByText('⚠ High Queue (8 bdl)')).toBeVisible();
+    await expect(page.getByText('1 Online')).toBeVisible();
+    await expect(page.getByText('1 Link Error')).toBeVisible();
+    await expect(page.getByText('High Queue (8 bdl)')).toBeVisible();
 
     const cards = page.locator('div.rounded-xl', { hasText: /Live Cockpit/ });
     await expect(cards.nth(0)).toContainText('hqfbp-dw-a');

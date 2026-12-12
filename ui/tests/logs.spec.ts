@@ -146,7 +146,7 @@ test.describe('System Log Console', () => {
     await page.goto('/#/logs');
 
     await expect(page.getByText('Showing 4 / 4 entries')).toBeVisible();
-    await page.getByRole('button', { name: '🗑️ Clear' }).click();
+    await page.getByRole('button', { name: 'Clear' }).click();
 
     await expect(page.getByText('Showing 0 / 0 entries')).toBeVisible();
     await expect(page.getByText('No log records match current filters')).toBeVisible();

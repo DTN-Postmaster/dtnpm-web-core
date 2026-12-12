@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { ClaOperationalState, PttTelemetryDto } from './types';
+import { Icon, type IconName } from '../Icon';
 import { formatMmSs, isTotAlertActive } from '../../utils/telemetryGuards';
 
 interface ClaStatusBadgeProps {
@@ -17,46 +18,46 @@ export function ClaStatusBadge({
 }: ClaStatusBadgeProps) {
   const meta: Record<
     ClaOperationalState,
-    { icon: string; label: string; classes: string; assertive?: boolean }
+    { icon: IconName; label: string; classes: string; assertive?: boolean }
   > = {
     DISABLED: {
-      icon: '⊘',
+      icon: 'shield-off',
       label: 'Disabled',
       classes:
         'bg-slate-200 text-slate-800 border-slate-400 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-600',
     },
     MODEM_STARTING: {
-      icon: '⟳',
+      icon: 'refresh-cw',
       label: 'Starting Modem...',
       classes:
         'bg-sky-100 text-sky-900 border-sky-400 dark:bg-sky-950 dark:text-sky-200 dark:border-sky-700 animate-pulse',
     },
     IDLE_SCHEDULED: {
-      icon: '◷',
+      icon: 'clock',
       label: 'Idle (Scheduled)',
       classes:
         'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-600',
     },
     IDLE_MANUAL: {
-      icon: '○',
+      icon: 'radio',
       label: 'Ready (Opportunistic)',
       classes:
         'bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700',
     },
     LISTENING: {
-      icon: '◎',
+      icon: 'radio',
       label: 'Listening',
       classes:
         'bg-cyan-100 text-cyan-900 border-cyan-400 dark:bg-cyan-950 dark:text-cyan-200 dark:border-cyan-700',
     },
     CONNECTING: {
-      icon: '⇄',
+      icon: 'loader-2',
       label: activePeer ? `Calling ${activePeer}...` : 'Connecting...',
       classes:
         'bg-amber-100 text-amber-950 border-amber-400 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-600 animate-pulse',
     },
     CONNECTED: {
-      icon: '▶',
+      icon: 'play',
       label: activePeer ? `Connected (${activePeer})` : 'Connected',
       // WCAG AAA >= 7:1 contrast for critical field visibility
       classes:
@@ -64,19 +65,19 @@ export function ClaStatusBadge({
       assertive: true,
     },
     DRAINING: {
-      icon: '⏳',
+      icon: 'clock',
       label: 'Draining (Grace)',
       classes:
         'bg-orange-100 text-orange-950 border-orange-400 dark:bg-orange-950 dark:text-orange-200 dark:border-orange-600',
     },
     PAUSED_BY_USER: {
-      icon: '⏸',
+      icon: 'pause',
       label: 'Paused (Manual)',
       classes:
         'bg-yellow-100 text-yellow-950 border-yellow-400 dark:bg-yellow-950 dark:text-yellow-200 dark:border-yellow-600',
     },
     ERROR: {
-      icon: '✕',
+      icon: 'x',
       label: 'Link / TNC Error',
       // WCAG AAA >= 7:1 contrast
       classes:
@@ -94,7 +95,7 @@ export function ClaStatusBadge({
         compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
       } ${info.classes}`}
     >
-      <span aria-hidden="true">{info.icon}</span>
+      <Icon name={info.icon} size={compact ? 12 : 13} />
       <span>{info.label}</span>
     </span>
   );
@@ -126,7 +127,7 @@ export function PttBadge({ ptt, stale, staleAgeSec }: PttBadgeProps) {
         aria-live="assertive"
         class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black border bg-red-800 text-white border-red-950 animate-pulse"
       >
-        <span aria-hidden="true">⚠</span>
+        <Icon name="alert-triangle" size={14} />
         <span>LONG TX {formatMmSs(ptt.tx_continuous_sec)} — Check PTT</span>
       </span>
     );

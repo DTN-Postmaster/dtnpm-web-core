@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
+import { Icon, type IconName } from '../Icon';
 import {
   ClaConsoleEntry,
   ClaDetailResponse,
@@ -430,9 +431,9 @@ export function ClaDetailView({
         >
           {(
             [
-              { id: 'live', icon: '▶', label: 'Live Operation' },
-              { id: 'config', icon: '⚙', label: 'Configuration & Transport' },
-              { id: 'peers', icon: '📅', label: 'Peers & Schedule' },
+              { id: 'live', icon: 'play' as IconName, label: 'Live Operation' },
+              { id: 'config', icon: 'sliders-horizontal' as IconName, label: 'Configuration & Transport' },
+              { id: 'peers', icon: 'calendar-clock' as IconName, label: 'Peers & Schedule' },
             ] as const
           ).map((t) => (
             <button
@@ -449,7 +450,7 @@ export function ClaDetailView({
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <span aria-hidden="true" class="mr-1.5">{t.icon}</span>
+              <Icon name={t.icon} size={14} className="mr-1.5" />
               <span>{t.label}</span>
             </button>
           ))}

@@ -1,4 +1,5 @@
 import { h } from 'preact';
+import { Icon, type IconName } from './Icon';
 
 export interface SecurityBadgeProps {
   status?: string | null;
@@ -15,26 +16,26 @@ export function SecurityBadge({
 }: SecurityBadgeProps) {
   const norm = (status || 'unsigned').toLowerCase();
 
-  let icon = '❓';
+  let icon: IconName = 'shield-off';
   let label = 'Unsigned';
   let title = 'Standard unsigned BPv7 bundle';
   let colorClasses =
     'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700';
 
   if (norm === 'valid') {
-    icon = '🛡️';
+    icon = 'shield-check';
     label = 'Authenticated';
     title = 'Valid BPSec BIB signature (HMAC-SHA256 - RFC 9103 / RFC 9172)';
     colorClasses =
       'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800';
   } else if (norm === 'invalid') {
-    icon = '⚠️';
+    icon = 'alert-triangle';
     label = 'Invalid Signature';
     title = 'BPSec verification failed: content altered or incorrect secret key!';
     colorClasses =
       'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800 font-semibold';
   } else if (norm === 'missing_key') {
-    icon = '❓';
+    icon = 'shield-question';
     label = 'Missing Key';
     title = 'Bundle signed with BPSec BIB, but no matching key is configured';
     colorClasses =
@@ -49,7 +50,7 @@ export function SecurityBadge({
         role="img"
         aria-label={label}
       >
-        <span class="text-xs">{icon}</span>
+        <Icon name={icon} size={13} />
       </span>
     );
   }
@@ -60,7 +61,7 @@ export function SecurityBadge({
       title={title}
       role="status"
     >
-      <span class="text-xs leading-none">{icon}</span>
+      <Icon name={icon} size={12} />
       {showLabel && <span class="font-medium leading-none">{label}</span>}
     </span>
   );

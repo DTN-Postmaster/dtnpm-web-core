@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { Navbar, NavTabId } from './components/Navbar';
+import { Icon } from './components/Icon';
 import { LoginModal, AuthState } from './components/LoginModal';
 import { ConfigView, StationConfig, ActiveService, StationSubTab } from './components/ConfigView';
 import { ClaConsoleEntry, ClaTelemetryItem } from './components/cla/types';
@@ -603,7 +604,7 @@ export function App() {
       {/* Offline Status Warning Banner */}
       {!isOnline && (
         <div class="bg-amber-500 text-slate-950 px-4 py-2 text-xs font-semibold text-center flex items-center justify-center space-x-2 shadow-sm">
-          <span>📡</span>
+          <Icon name="radio" size={16} />
           <span>Offline mode active — Viewing locally cached messages and files.</span>
         </div>
       )}
@@ -612,7 +613,7 @@ export function App() {
       {updateAvailable && (
         <div class="bg-emerald-600 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-md">
           <div class="flex items-center space-x-2">
-            <span>⚡</span>
+            <Icon name="zap" size={16} />
             <span>A new version of the application is available.</span>
           </div>
           <button
@@ -627,7 +628,7 @@ export function App() {
       {/* SSO / Reverse-Proxy Auth Missing Banner */}
       {authChecked && authState?.auth_mode === 'proxy' && !authState.authenticated && (
         <div class="bg-amber-600 text-white px-4 py-2 text-xs font-semibold text-center flex items-center justify-center space-x-2 shadow-sm">
-          <span>🔒</span>
+          <Icon name="lock" size={16} />
           <span>
             SSO authentication required: no trusted proxy identity header detected. Read-only / anonymous access restricted.
           </span>

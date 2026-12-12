@@ -4,6 +4,7 @@ import { BundlesView } from './BundlesView';
 import { LogsView, LogRecord } from './LogsView';
 import { RegoRoutingView } from '@dtnpm/mod-rego-routing-ui';
 import { AtlasView } from './AtlasView';
+import { Icon, type IconName } from './Icon';
 import { MultiClaDashboard } from './cla/MultiClaDashboard';
 import { ClaDetailView, ClaDetailTab } from './cla/ClaDetailView';
 import { ClaConsoleEntry, ClaTelemetryItem } from './cla/types';
@@ -135,15 +136,15 @@ export function ConfigView({
     onSubTabChange?.(tab);
   };
 
-  const allSubTabs: { id: StationSubTab; label: string; icon: string; moduleId?: string }[] = [
-    { id: 'radio', label: 'Links & Radio', icon: '📡' },
-    { id: 'atlas', label: 'Atlas', icon: '🗺️' },
-    { id: 'routes', label: 'Routing (RIB)', icon: '🧭' },
-    { id: 'rego_routing', label: 'Rego Routing', icon: '⚖️', moduleId: 'rego_routing' },
-    { id: 'security', label: 'BPSec Security', icon: '🛡️' },
-    { id: 'bundles', label: 'Storage & Bundles', icon: '📦' },
-    { id: 'logs', label: 'Logs & Diagnostics', icon: '📟' },
-    { id: 'advanced', label: 'JSON Config', icon: '⚙️' },
+  const allSubTabs: { id: StationSubTab; label: string; icon: IconName; moduleId?: string }[] = [
+    { id: 'radio', label: 'Links & Radio', icon: 'radio' },
+    { id: 'atlas', label: 'Atlas', icon: 'map' },
+    { id: 'routes', label: 'Routing (RIB)', icon: 'compass' },
+    { id: 'rego_routing', label: 'Rego Routing', icon: 'scale', moduleId: 'rego_routing' },
+    { id: 'security', label: 'BPSec Security', icon: 'shield' },
+    { id: 'bundles', label: 'Storage & Bundles', icon: 'package' },
+    { id: 'logs', label: 'Logs & Diagnostics', icon: 'terminal' },
+    { id: 'advanced', label: 'JSON Config', icon: 'settings' },
   ];
   const SUB_TABS = enabledModules
     ? allSubTabs.filter((t) => !t.moduleId || enabledModules.includes(t.moduleId))
@@ -516,7 +517,7 @@ export function ConfigView({
       <div class="p-6 max-w-4xl mx-auto">
         <div class="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl p-4 text-red-800 dark:text-red-200">
           <div class="flex items-center space-x-2 font-semibold">
-            <span>⚠️</span>
+            <Icon name="alert-triangle" size={16} />
             <span>Error loading configuration</span>
           </div>
           <p class="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>
@@ -574,7 +575,7 @@ export function ConfigView({
             disabled={loading}
             class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
-            <span>🔄</span>
+            <Icon name="refresh-cw" size={14} />
             <span>Refresh</span>
           </button>
         </div>
@@ -598,7 +599,7 @@ export function ConfigView({
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-700/50'
               }`}
             >
-              <span class="text-base">{tab.icon}</span>
+              <Icon name={tab.icon} size={16} />
               <span>{tab.label}</span>
             </button>
           );
@@ -634,7 +635,7 @@ export function ConfigView({
               <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Radio Identity
               </span>
-              <span class="text-base">📻</span>
+              <Icon name="radio" size={16} className="text-slate-400" />
             </div>
             <div class="mt-3">
               <div class="text-2xl font-black text-slate-900 dark:text-white">
@@ -666,7 +667,7 @@ export function ConfigView({
               <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Storage Engine
               </span>
-              <span class="text-base">💾</span>
+              <Icon name="database" size={16} className="text-slate-400" />
             </div>
             <div class="mt-3">
               <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
@@ -687,7 +688,7 @@ export function ConfigView({
               <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Management Ports
               </span>
-              <span class="text-base">🔌</span>
+              <Icon name="network" size={16} className="text-slate-400" />
             </div>
             <div class="mt-3 space-y-2">
               <div class="flex items-center justify-between text-xs">
@@ -711,7 +712,7 @@ export function ConfigView({
       <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700">
         <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-4 mb-4">
           <div class="flex items-center space-x-2">
-            <span class="text-lg">🛎️</span>
+            <Icon name="server" size={18} className="text-slate-500 dark:text-slate-400" />
             <h3 class="text-base font-bold text-slate-900 dark:text-white">
               Active DTN Services
             </h3>
@@ -772,7 +773,7 @@ export function ConfigView({
       <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700">
         <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-4 mb-4">
           <div class="flex items-center space-x-2">
-            <span class="text-lg">🗺️</span>
+            <Icon name="map" size={18} className="text-slate-500 dark:text-slate-400" />
             <h3 class="text-base font-bold text-slate-900 dark:text-white">Static Routes</h3>
           </div>
           <div class="flex items-center space-x-2">
@@ -787,7 +788,7 @@ export function ConfigView({
                 }}
                 class="px-3 py-1 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1 cursor-pointer"
               >
-                <span>{showAddRouteForm ? '✕ Cancel' : '+ Add Route'}</span>
+                <span class="inline-flex items-center gap-1">{showAddRouteForm ? <><Icon name="x" size={13} /> Cancel</> : '+ Add Route'}</span>
               </button>
             )}
           </div>
@@ -801,12 +802,12 @@ export function ConfigView({
                 : 'bg-red-50 dark:bg-red-950/60 border-red-300 dark:border-red-800 text-red-800 dark:text-red-300'
             }`}
           >
-            <span>{routeMessage.success ? '✓' : '⚠️'} {routeMessage.text}</span>
+            <span class="inline-flex items-center gap-1.5"><Icon name={routeMessage.success ? 'check' : 'alert-triangle'} size={14} /> {routeMessage.text}</span>
             <button
               onClick={() => setRouteMessage(null)}
               class="text-xs hover:underline ml-2 cursor-pointer"
             >
-              ✕
+              <Icon name="x" size={14} />
             </button>
           </div>
         )}
@@ -935,7 +936,7 @@ export function ConfigView({
                             title={`Delete static route ${route.pattern}`}
                             class="px-2 py-1 text-[11px] font-semibold rounded bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/80 text-red-700 dark:text-red-300 border border-red-300 dark:border-red-800 transition cursor-pointer disabled:opacity-50"
                           >
-                            {isDeleting ? 'Removing...' : '🗑️ Delete'}
+                            {isDeleting ? 'Removing...' : <span class="inline-flex items-center gap-1"><Icon name="trash-2" size={13} /> Delete</span>}
                           </button>
                         )}
                       </td>
@@ -960,7 +961,7 @@ export function ConfigView({
       <div class="bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-xs border border-slate-200 dark:border-slate-700">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-700 gap-3">
           <div class="flex items-center space-x-2">
-            <span class="text-xl">🛡️</span>
+            <Icon name="shield" size={20} className="text-slate-500 dark:text-slate-400" />
             <div>
               <h3 class="text-base font-bold text-slate-900 dark:text-white">
                 BPSec Security & Authentication (RFC 9103 / RFC 9172)
@@ -982,7 +983,7 @@ export function ConfigView({
                 }}
                 class="px-3 py-1 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1 cursor-pointer"
               >
-                <span>{showAddKeyModal ? '✕ Close' : '+ Add Key'}</span>
+                <span class="inline-flex items-center gap-1">{showAddKeyModal ? <><Icon name="x" size={13} /> Close</> : '+ Add Key'}</span>
               </button>
             )}
           </div>
@@ -996,12 +997,12 @@ export function ConfigView({
                 : 'bg-red-50 dark:bg-red-950/60 border-red-300 dark:border-red-800 text-red-800 dark:text-red-300'
             }`}
           >
-            <span>{keyMessage.success ? '✓' : '⚠️'} {keyMessage.text}</span>
+            <span class="inline-flex items-center gap-1.5"><Icon name={keyMessage.success ? 'check' : 'alert-triangle'} size={14} /> {keyMessage.text}</span>
             <button
               onClick={() => setKeyMessage(null)}
               class="text-xs hover:underline ml-2 cursor-pointer"
             >
-              ✕
+              <Icon name="x" size={14} />
             </button>
           </div>
         )}
@@ -1061,7 +1062,7 @@ export function ConfigView({
                         : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    📤 Outbound (Destination)
+                    <span class="inline-flex items-center gap-1"><Icon name="arrow-up-right" size={13} /> Outbound (Destination)</span>
                   </button>
                   <button
                     type="button"
@@ -1072,7 +1073,7 @@ export function ConfigView({
                         : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    📥 Inbound (Sender)
+                    <span class="inline-flex items-center gap-1"><Icon name="arrow-down-left" size={13} /> Inbound (Sender)</span>
                   </button>
                 </div>
                 <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
@@ -1138,7 +1139,7 @@ export function ConfigView({
                     onClick={generateRandomSecret}
                     class="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
-                    🎲 Generate Random (256-bit Hex)
+                    <span class="inline-flex items-center gap-1"><Icon name="dices" size={13} /> Generate Random (256-bit Hex)</span>
                   </button>
                   <button
                     type="button"
@@ -1183,7 +1184,7 @@ export function ConfigView({
           {/* Outbound Keys Table */}
           <div>
             <div class="flex items-center space-x-2 mb-2">
-              <span class="text-sm">📤</span>
+              <Icon name="arrow-up-right" size={14} className="text-slate-400" />
               <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 Outbound Keys (Automatic signing by destination)
               </h4>
@@ -1229,7 +1230,7 @@ export function ConfigView({
                                 disabled={deletingKeyId === k.id}
                                 class="px-2 py-1 text-[11px] font-semibold rounded bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/80 text-red-700 dark:text-red-300 border border-red-300 dark:border-red-800 transition cursor-pointer disabled:opacity-50"
                               >
-                                {deletingKeyId === k.id ? '...' : '🗑️ Delete'}
+                                {deletingKeyId === k.id ? '...' : <span class="inline-flex items-center gap-1"><Icon name="trash-2" size={13} /> Delete</span>}
                               </button>
                             )}
                           </td>
@@ -1244,7 +1245,7 @@ export function ConfigView({
           {/* Inbound Keys Table */}
           <div>
             <div class="flex items-center space-x-2 mb-2">
-              <span class="text-sm">📥</span>
+              <Icon name="arrow-down-left" size={14} className="text-slate-400" />
               <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 Inbound Keys (Cryptographic verification by sender)
               </h4>
@@ -1290,7 +1291,7 @@ export function ConfigView({
                                 disabled={deletingKeyId === k.id}
                                 class="px-2 py-1 text-[11px] font-semibold rounded bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/80 text-red-700 dark:text-red-300 border border-red-300 dark:border-red-800 transition cursor-pointer disabled:opacity-50"
                               >
-                                {deletingKeyId === k.id ? '...' : '🗑️ Delete'}
+                                {deletingKeyId === k.id ? '...' : <span class="inline-flex items-center gap-1"><Icon name="trash-2" size={13} /> Delete</span>}
                               </button>
                             )}
                           </td>
@@ -1320,7 +1321,7 @@ export function ConfigView({
         <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 space-y-4">
           <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-700">
             <div class="flex items-center space-x-2">
-              <span class="text-lg">⚙️</span>
+              <Icon name="settings" size={18} className="text-slate-500 dark:text-slate-400" />
               <h3 class="text-base font-bold text-slate-900 dark:text-white">
                 Station JSON Configuration
               </h3>
@@ -1333,7 +1334,7 @@ export function ConfigView({
               }}
               class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/80 transition cursor-pointer"
             >
-              📋 Copy JSON
+              <span class="inline-flex items-center gap-1"><Icon name="copy" size={13} /> Copy JSON</span>
             </button>
           </div>
           <div class="bg-slate-900 text-slate-100 p-4 rounded-xl overflow-x-auto text-xs font-mono border border-slate-700 shadow-inner">

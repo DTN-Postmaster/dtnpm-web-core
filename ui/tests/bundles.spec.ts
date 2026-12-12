@@ -155,7 +155,7 @@ test.describe('Bundle Storage Inspector & Multi-Format Viewer', () => {
     await page.goto('/#/station/bundles');
 
     // Click "Inspect" on the first bundle
-    const inspectBtn = page.locator('button:has-text("🔍 Inspect")').first();
+    const inspectBtn = page.locator('button:has-text("Inspect")').first();
     await inspectBtn.click();
 
     // Modal should be visible
@@ -168,7 +168,7 @@ test.describe('Bundle Storage Inspector & Multi-Format Viewer', () => {
     await expect(page.locator('text=Offset (h)')).toBeVisible();
 
     // Close modal
-    await page.locator('button:has-text("✕")').click();
+    await page.locator('button[aria-label="Close modal"]').click();
     await expect(page.locator('h3:has-text("Bundle Inspector")')).not.toBeVisible();
   });
 
@@ -176,7 +176,7 @@ test.describe('Bundle Storage Inspector & Multi-Format Viewer', () => {
     await page.goto('/#/station/bundles');
 
     // Click Delete on first bundle
-    const deleteBtn = page.locator('button:has-text("🗑️")').first();
+    const deleteBtn = page.locator('button[title="Delete bundle from storage"]').first();
     await deleteBtn.click();
 
     // Confirmation modal should appear

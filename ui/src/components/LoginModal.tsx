@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
+import { Icon } from './Icon';
 
 export interface AuthState {
   authenticated: boolean;
@@ -88,7 +89,7 @@ export function LoginModal({ stationCallsign, onSuccess }: LoginModalProps) {
       <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 sm:p-8 space-y-6">
         <div class="flex items-center space-x-3">
           <div class="flex items-center justify-center w-11 h-11 rounded-xl bg-emerald-600 text-white shadow-md shrink-0">
-            <span class="text-2xl">🔐</span>
+            <Icon name="key-round" size={22} />
           </div>
           <div>
             <h2
@@ -110,7 +111,7 @@ export function LoginModal({ stationCallsign, onSuccess }: LoginModalProps) {
             role="alert"
             class="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-800 text-red-800 dark:text-red-300 text-xs font-medium flex items-start space-x-2"
           >
-            <span>⚠️</span>
+            <Icon name="alert-triangle" size={16} />
             <span>{error}</span>
           </div>
         )}
