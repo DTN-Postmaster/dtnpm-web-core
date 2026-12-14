@@ -91,7 +91,7 @@ function getStatusBadge(status: string) {
     case 'forwardpending':
       return 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-300 dark:border-blue-800';
     case 'waitingforservice':
-      return 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 border-purple-300 dark:border-purple-800';
+      return 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-800';
     case 'completed':
       return 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300 border-teal-300 dark:border-teal-800';
     default:
@@ -104,10 +104,10 @@ function getMimeBadge(mime: string) {
     return 'bg-pink-100 text-pink-800 dark:bg-pink-950 dark:text-pink-300 border-pink-300';
   }
   if (mime.startsWith('video/')) {
-    return 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 border-purple-300';
+    return 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border-sky-300';
   }
   if (mime.startsWith('audio/')) {
-    return 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-300';
+    return 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300 border-teal-300';
   }
   if (mime.includes('pdf')) {
     return 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300';
@@ -340,8 +340,8 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
             <option value="ALL">All Statuses</option>
             <option value="NEW">New</option>
             <option value="WAITING">Waiting</option>
-            <option value="FORWARDPENDING">ForwardPending</option>
-            <option value="WAITINGFORSERVICE">WaitingForService</option>
+            <option value="FORWARDPENDING">Pending Forward</option>
+            <option value="WAITINGFORSERVICE">Waiting for Service</option>
             <option value="COMPLETED">Completed</option>
             <option value="STORED">Stored</option>
           </select>
@@ -577,7 +577,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                     </div>
                     {bundleDetail.storage_name && (
                       <div class="flex justify-between py-2">
-                        <span class="text-slate-500 dark:text-slate-400 font-medium">Disk File:</span>
+                        <span class="text-slate-500 dark:text-slate-400 font-medium">Stored File:</span>
                         <span class="font-mono text-slate-900 dark:text-slate-200">{bundleDetail.storage_name}</span>
                       </div>
                     )}
@@ -609,9 +609,9 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                         <div class="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800">
                           <span class="text-slate-500 dark:text-slate-400 font-medium">Spray-and-Wait Quota (Type 200):</span>
                           <span class="font-mono text-slate-900 dark:text-slate-200">
-                            quota={bundleDetail.routing_extensions.mesh_routing.replication_control.quota}
+                            {bundleDetail.routing_extensions.mesh_routing.replication_control.quota} copies
                             {bundleDetail.routing_extensions.mesh_routing.replication_control.mode != null
-                              ? ` (mode=${bundleDetail.routing_extensions.mesh_routing.replication_control.mode})`
+                              ? ` (mode ${bundleDetail.routing_extensions.mesh_routing.replication_control.mode})`
                               : ''}
                           </span>
                         </div>
@@ -740,7 +740,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                           </div>
                         ) : bundleDetail.mime_type.includes('senml') || bundleDetail.mime_type.includes('json') ? (
                           <div class="space-y-2">
-                            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono">
+                            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                               <span>Structured JSON / SenML Sensor Record</span>
                               <button
                                 onClick={() => copyToClipboard(bundleDetail.payload_preview || '')}
@@ -761,7 +761,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                           </div>
                         ) : !bundleDetail.is_binary ? (
                           <div class="space-y-2">
-                            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono">
+                            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                               <span>{bundleDetail.mime_type === 'text/markdown' ? 'Markdown Document' : 'Plain Text'}</span>
                               <button
                                 onClick={() => copyToClipboard(bundleDetail.payload_preview || '')}

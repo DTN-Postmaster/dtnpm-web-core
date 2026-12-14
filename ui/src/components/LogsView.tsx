@@ -132,7 +132,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
       case 'INFO':
         return 'bg-sky-100 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300 border-sky-300 dark:border-sky-800';
       case 'DEBUG':
-        return 'bg-purple-100 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 border-purple-300 dark:border-purple-800';
+        return 'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-700';
       case 'TRACE':
       default:
         return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-700';
@@ -167,7 +167,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
                     ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-800'
                     : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border-rose-300 dark:border-rose-800'
                 }`}
-                title={`SSE stream is ${sseStatus}`}
+                title={`Live log stream is ${sseStatus}`}
               >
                 <span
                   class={`w-2 h-2 rounded-full ${
@@ -182,7 +182,7 @@ export function LogsView({ incomingLog, sseStatus }: LogsViewProps) {
               </div>
             </div>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Real-time tracing records from daemon and protocol convergence layers.
+              Real-time log records from the station daemon and convergence layers.
             </p>
           </div>
 

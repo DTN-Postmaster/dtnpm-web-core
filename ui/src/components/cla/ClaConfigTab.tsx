@@ -269,7 +269,7 @@ export function ClaConfigTab({
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label for="cla-name" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              CLA Name (slug)
+              CLA Name
             </label>
             <input
               id="cla-name"
@@ -481,7 +481,7 @@ export function ClaConfigTab({
               {claType === 'ltp' ? 'LTP Engine & KISS Transport' : 'HQFBP Broadcast & KISS Transport'}
             </h3>
             {claType === 'hqfbp' && (
-              <span class="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700">
+              <span class="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200 border border-sky-300 dark:border-sky-700">
                 Unidirectional (TX / Broadcast / FEC)
               </span>
             )}
@@ -617,9 +617,9 @@ export function ClaConfigTab({
                     }}
                     class="mt-1 w-full px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
                   >
-                    <option value="kiss-tcp">kiss-tcp (Direwolf / ESP-PDU / TNC)</option>
-                    {claType === 'hqfbp' && <option value="kiss-serial">kiss-serial (/dev/ttyUSB0)</option>}
-                    <option value="udp">udp</option>
+                    <option value="kiss-tcp">KISS TCP (Direwolf / ESP-PDU / TNC)</option>
+                    {claType === 'hqfbp' && <option value="kiss-serial">KISS Serial (/dev/ttyUSB0)</option>}
+                    <option value="udp">UDP</option>
                   </select>
                 </label>
               </div>
@@ -885,8 +885,8 @@ export function ClaConfigTab({
                       }
                       class="mt-1 w-full px-2.5 py-1.5 text-xs font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
                     >
-                      <option value="wait-for-report">wait-for-report</option>
-                      <option value="fixed-dwell">fixed-dwell</option>
+                      <option value="wait-for-report">Wait for report</option>
+                      <option value="fixed-dwell">Fixed dwell</option>
                     </select>
                   </label>
                 </div>

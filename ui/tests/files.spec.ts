@@ -285,7 +285,7 @@ test.describe('Files Internal DTN Service (BUNDLE_LIST & Detail)', () => {
     await page.goto('/#/files/%5Bdtn%3A%2F%2Ff4missing%2F%2C%203000%2C%200%5D');
 
     // Warning banner should be rendered
-    await expect(page.locator('text=The physical payload file is missing from station disk storage')).toBeVisible();
+    await expect(page.locator('text=The payload file is missing from station storage')).toBeVisible();
   });
 
   test('deletes bundle from detail view and navigates back to list', async ({ page }) => {

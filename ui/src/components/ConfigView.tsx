@@ -687,7 +687,7 @@ export function ConfigView({
             <div class="mt-3">
               <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                 <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                {config.storage.in_memory ? 'In-Memory Store (Volatile)' : 'Persistent SQLite'}
+                {config.storage.in_memory ? 'In-Memory (Volatile)' : 'Persistent Local Storage'}
               </div>
               <div class="text-xs text-slate-500 dark:text-slate-400 mt-2 font-mono break-all">
                 {config.storage.sqlite_path || 'Memory backend (no disk database)'}
@@ -707,7 +707,7 @@ export function ConfigView({
             </div>
             <div class="mt-3 space-y-2">
               <div class="flex items-center justify-between text-xs">
-                <span class="text-slate-500 dark:text-slate-400">gRPC API:</span>
+                <span class="text-slate-500 dark:text-slate-400">Control API:</span>
                 <span class="font-mono font-medium text-slate-800 dark:text-slate-200">
                   {config.grpc.enabled ? config.grpc.address : 'Disabled'}
                 </span>
@@ -749,7 +749,7 @@ export function ConfigView({
                   </span>
                   <span class={`px-2 py-0.5 text-[11px] rounded-md font-semibold whitespace-nowrap ${
                     svc.type.includes('Echo')
-                      ? 'bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-300'
+                      ? 'bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-300'
                       : 'bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300'
                   }`}>
                     {svc.type}

@@ -398,7 +398,7 @@ export function MultiClaDashboard({
                       key={a}
                       class="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
                     >
-                      [{a}]
+                      {a}
                     </span>
                   ))}
                   {cla.queue.high_queue_warning && (

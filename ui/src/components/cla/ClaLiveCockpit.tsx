@@ -351,7 +351,7 @@ export function ClaLiveCockpit({
               onClick={() => callAction('restart-modem')}
               class="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold cursor-pointer"
             >
-              Restart Modem CLI
+              Restart Modem
             </button>
           )}
         </div>
@@ -441,7 +441,7 @@ export function ClaLiveCockpit({
                 onClick={() => callAction('restart-modem')}
                 class="w-full sm:w-auto min-h-12 px-4 py-2.5 rounded-xl font-semibold text-xs border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
               >
-                <span class="inline-flex items-center gap-1.5"><Icon name="refresh-cw" size={13} /> Restart Modem CLI</span>
+                <span class="inline-flex items-center gap-1.5"><Icon name="refresh-cw" size={13} /> Restart Modem</span>
               </button>
             )}
           </div>
@@ -717,7 +717,7 @@ export function ClaLiveCockpit({
           )}
 
           {tnc.hqfbp_burst && (
-            <div class="text-xs font-mono p-2 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200">
+            <div class="text-xs font-mono p-2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-900 dark:text-sky-200">
               FEC Burst ({tnc.hqfbp_burst.encoding_summary}): {tnc.hqfbp_burst.emitted_blocks}/
               {tnc.hqfbp_burst.total_blocks} blocks
             </div>

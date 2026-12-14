@@ -154,7 +154,7 @@ export function App() {
       if (perm === 'granted') {
         setNotifEnabled(true);
         persistNotificationEnabled(true);
-        sendWebNotification('Hardy Ham DTN', {
+        sendWebNotification('DTN Postmaster', {
           body: 'Notifications enabled for alerts and chat messages.',
         });
       }
@@ -732,8 +732,8 @@ export function App() {
         )}
       </main>
 
-      <footer class="hidden md:block py-4 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400 font-mono">
-        DTN Hardy Ham BPA · Amateur Radio DTN BPv7 (RFC 9171) Web Console
+      <footer class="hidden md:block py-4 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">
+        DTN Postmaster · Amateur Radio DTN BPv7 (RFC 9171) Web Console
       </footer>
     </div>
   );

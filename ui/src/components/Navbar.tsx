@@ -112,7 +112,7 @@ export function Navbar({
                   <span class="hidden sm:inline">{sseStatus === 'connected' ? 'Live' : sseStatus}</span>
                 </span>
               </div>
-              <div class="text-xs text-slate-500 dark:text-slate-400 font-mono">
+              <div class={`text-xs text-slate-500 dark:text-slate-400 ${stationCallsign ? 'font-mono' : ''}`}>
                 {stationCallsign ? (
                   <span>
                     <strong class="text-emerald-600 dark:text-emerald-400 font-semibold">{stationCallsign}</strong>

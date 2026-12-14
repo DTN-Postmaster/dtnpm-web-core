@@ -171,7 +171,7 @@ export function ClaPeersScheduleTab({
         {isFileCla ? (
           fileRows.length === 0 ? (
             <p class="text-xs text-slate-500 dark:text-slate-400">
-              No file-cla peer spool directories configured.
+              No peer spool directories configured.
             </p>
           ) : (
             <div class="divide-y divide-slate-200 dark:divide-slate-700">

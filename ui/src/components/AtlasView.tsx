@@ -316,7 +316,7 @@ export function AtlasView({ canManageAdmin = true }: AtlasViewProps) {
                 snap.groups.map((g) => (
                   <span
                     key={g.name}
-                    class="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-200 font-mono"
+                    class="px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-200 font-mono"
                   >
                     {g.name} ({g.member_count})
                   </span>
