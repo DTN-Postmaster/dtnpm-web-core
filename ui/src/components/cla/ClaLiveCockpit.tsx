@@ -610,7 +610,7 @@ export function ClaLiveCockpit({
         {/* Signal & CAT Card */}
         <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 transition">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200">
               Signal & CAT Control
             </h3>
             <PttBadge ptt={ptt} stale={stale} staleAgeSec={ageSec} />
@@ -671,7 +671,7 @@ export function ClaLiveCockpit({
           }`}
         >
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200">
               Modem / TNC State ({summary.cla_type.toUpperCase()})
             </h3>
             <span class="text-xs font-mono text-slate-500" aria-live="off">
@@ -769,7 +769,7 @@ export function ClaLiveCockpit({
         onToggle={(e) => setQueueOpen((e.currentTarget as HTMLDetailsElement).open)}
         class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700"
       >
-        <summary class="px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+        <summary class="px-5 py-3.5 text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
           Queued Bundles on CLA ({queue_items.length})
         </summary>
         <div class="px-5 pb-4">
@@ -818,7 +818,7 @@ export function ClaLiveCockpit({
         onToggle={(e) => setConsoleOpen((e.currentTarget as HTMLDetailsElement).open)}
         class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700"
       >
-        <summary class="px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+        <summary class="px-5 py-3.5 text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
           Live TNC / Command Console ({consoleLines.length}) — UTC
         </summary>
         <div class="px-5 pb-4 space-y-3">

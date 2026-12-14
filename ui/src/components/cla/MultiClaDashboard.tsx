@@ -496,7 +496,7 @@ export function MultiClaDashboard({
                         </button>
                       </div>
                     )}
-                    <div class="space-y-1.5">
+                    <div class="divide-y divide-slate-200/80 dark:divide-slate-700/80">
                       {rawCfg.peers.map((peer: any, idx: number) => {
                         const peerTarget =
                           typeof peer === 'string'
@@ -513,19 +513,19 @@ export function MultiClaDashboard({
                         return (
                           <div
                             key={getPeerKey(peer, idx)}
-                            class="bg-white dark:bg-slate-900/80 p-2 rounded-lg border border-slate-200 dark:border-slate-700/80 flex items-center justify-between font-mono text-[11px]"
+                            class="py-1.5 flex items-center justify-between font-mono text-[11px]"
                           >
                             <span class="font-semibold text-slate-800 dark:text-slate-200">
                               {formatPeerLabel(peer)}
                             </span>
                             <div class="flex items-center gap-2">
                               <span
-                                class={`px-2 py-0.5 rounded border flex items-center gap-1 ${
+                                class={`px-2 py-0.5 rounded flex items-center gap-1 ${
                                   status === 'connected'
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                                     : status === 'connecting'
-                                    ? 'bg-amber-50 text-amber-700 border-amber-300'
-                                    : 'bg-slate-100 text-slate-600 border-slate-300 dark:bg-slate-800 dark:text-slate-400'
+                                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                    : 'bg-slate-200/70 text-slate-600 dark:bg-slate-700/70 dark:text-slate-300'
                                 }`}
                               >
                                 <span

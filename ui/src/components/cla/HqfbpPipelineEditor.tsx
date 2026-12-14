@@ -30,7 +30,7 @@ export function HqfbpPipelineEditor({
   return (
     <div class="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+        <h4 class="text-sm font-semibold text-slate-700 dark:text-slate-200">
           FEC & Content Encoding Pipeline
         </h4>
         <div class="flex gap-2">

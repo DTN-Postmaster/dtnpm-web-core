@@ -265,7 +265,7 @@ export function AtlasView({ canManageAdmin = true }: AtlasViewProps) {
   const renderSnapshotBody = (snap: AtlasSnapshot, isLocal: boolean) => (
     <div class="mt-4 space-y-6">
       <div>
-        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+        <h4 class="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
           Heard Stations ({snap.heard.length})
         </h4>
         {renderHeardTable(snap.heard, isLocal)}
@@ -273,7 +273,7 @@ export function AtlasView({ canManageAdmin = true }: AtlasViewProps) {
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700">
-          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+          <h4 class="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
             Node &amp; CLA Aliases
           </h4>
           {snap.aliases ? (
@@ -307,7 +307,7 @@ export function AtlasView({ canManageAdmin = true }: AtlasViewProps) {
         </div>
 
         <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700">
-          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+          <h4 class="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
             ANSRVR Groups ({snap.groups.length}) &amp; Contacts ({snap.contacts.length})
           </h4>
           <div class="space-y-2 text-xs">

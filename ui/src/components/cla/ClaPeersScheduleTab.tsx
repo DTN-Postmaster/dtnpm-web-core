@@ -174,16 +174,16 @@ export function ClaPeersScheduleTab({
               No file-cla peer spool directories configured.
             </p>
           ) : (
-            <div class="space-y-2.5">
+            <div class="divide-y divide-slate-200 dark:divide-slate-700">
               {dupEidError && (
-                <p role="alert" class="text-xs font-semibold text-red-700 dark:text-red-400">
+                <p role="alert" class="pb-2 text-xs font-semibold text-red-700 dark:text-red-400">
                   {dupEidError}
                 </p>
               )}
               {fileRows.map((row, rIdx) => (
                 <div
                   key={row.rowId}
-                  class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/50"
+                  class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center py-3 first:pt-0 last:pb-0"
                 >
                   <input
                     type="text"
@@ -229,7 +229,7 @@ export function ClaPeersScheduleTab({
             No static peers configured.
           </p>
         ) : (
-          <div class="space-y-3">
+          <div class="divide-y divide-slate-200 dark:divide-slate-700">
             {peers.map((peer, idx) => {
               const rowKey = peerRowIdsRef.current[idx] || `peer-${idx}`;
               if (claType === 'tcpclv4' || claType === 'tcpcl') {
@@ -237,7 +237,7 @@ export function ClaPeersScheduleTab({
                 return (
                   <div
                     key={rowKey}
-                    class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/50"
+                    class="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
                   >
                     <input
                       type="text"
@@ -269,7 +269,7 @@ export function ClaPeersScheduleTab({
                 return (
                   <div
                     key={rowKey}
-                    class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/50 items-end"
+                    class="grid grid-cols-1 sm:grid-cols-3 gap-3 py-3 first:pt-0 last:pb-0 items-end"
                   >
                     <div>
                       <label class="block text-[11px] font-semibold text-slate-500 mb-1">
@@ -336,7 +336,7 @@ export function ClaPeersScheduleTab({
               return (
                 <div
                   key={rowKey}
-                  class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/50 space-y-3"
+                  class="py-3.5 first:pt-0 last:pb-0 space-y-3"
                 >
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                     <div>

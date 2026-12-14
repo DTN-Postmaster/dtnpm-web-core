@@ -96,7 +96,11 @@ export function ScheduleConfigEditor({
       )}
 
       {mode === 'recurring' && value && (
-        <div class="space-y-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700">
+        <div
+          class={`space-y-2.5 p-3 rounded-lg bg-slate-50 dark:bg-slate-900/50 ${
+            compact ? '' : 'border border-slate-200 dark:border-slate-700'
+          }`}
+        >
           <div class={`grid grid-cols-1 ${compact ? '' : 'sm:grid-cols-2'} gap-3`}>
             <div>
               <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -172,7 +176,11 @@ export function ScheduleConfigEditor({
       )}
 
       {mode === 'one-shot' && value && (
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700">
+        <div
+          class={`grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-slate-50 dark:bg-slate-900/50 ${
+            compact ? '' : 'border border-slate-200 dark:border-slate-700'
+          }`}
+        >
           <div>
             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
               <span>Start (RFC 3339 UTC)</span>

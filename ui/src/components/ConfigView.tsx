@@ -647,7 +647,7 @@ export function ConfigView({
         <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <span class="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Radio Identity
               </span>
               <Icon name="radio" size={16} className="text-slate-400" />
@@ -679,7 +679,7 @@ export function ConfigView({
         <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <span class="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Storage Engine
               </span>
               <Icon name="database" size={16} className="text-slate-400" />
@@ -700,7 +700,7 @@ export function ConfigView({
         <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <span class="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Management Ports
               </span>
               <Icon name="network" size={16} className="text-slate-400" />
@@ -1203,7 +1203,7 @@ export function ConfigView({
           <div>
             <div class="flex items-center space-x-2 mb-2">
               <Icon name="arrow-up-right" size={14} className="text-slate-400" />
-              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+              <h4 class="text-sm font-semibold text-slate-700 dark:text-slate-300">
                 Outbound Keys (Automatic signing by destination)
               </h4>
             </div>
@@ -1264,7 +1264,7 @@ export function ConfigView({
           <div>
             <div class="flex items-center space-x-2 mb-2">
               <Icon name="arrow-down-left" size={14} className="text-slate-400" />
-              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+              <h4 class="text-sm font-semibold text-slate-700 dark:text-slate-300">
                 Inbound Keys (Cryptographic verification by sender)
               </h4>
             </div>

@@ -382,7 +382,7 @@ export function SendBundleView({
         <form onSubmit={handleSubmit} class="p-6 space-y-6">
           {/* Sender / Source EID (From) */}
           <div>
-            <label for="send-source-eid" class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+            <label for="send-source-eid" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
               Sender / Source Endpoint ID (From)
             </label>
             <input
@@ -401,7 +401,7 @@ export function SendBundleView({
 
           {/* Recipient / Destination EID (To) */}
           <div>
-            <label for="send-dest-eid" class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+            <label for="send-dest-eid" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
               Recipient / Destination Endpoint ID (To) <span class="text-emerald-500">*</span>
             </label>
             <input
@@ -421,7 +421,7 @@ export function SendBundleView({
           {/* Bundle Lifetime */}
           <div>
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <label for="send-lifetime-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <label for="send-lifetime-input" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Bundle Lifetime (Seconds)
               </label>
               {/* Quick duration presets */}
@@ -474,7 +474,7 @@ export function SendBundleView({
               type="button"
               onClick={() => setShowRoutingOpts(!showRoutingOpts)}
               aria-expanded={showRoutingOpts}
-              class="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"
+              class="w-full flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               <span class="inline-flex items-center gap-1.5"><Icon name="route" size={14} /> Routing Extension Blocks (Optional)</span>
               <span class="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
@@ -546,7 +546,7 @@ export function SendBundleView({
 
           {/* Payload Mode Switcher */}
           <div>
-            <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
               Payload Type
             </label>
             <div class="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700" role="group" aria-label="Payload Type">
@@ -592,7 +592,7 @@ export function SendBundleView({
           {/* Payload Content Area */}
           {mode === 'text' ? (
             <div>
-              <label for="send-text-payload" class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+              <label for="send-text-payload" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                 Message Content
               </label>
               <textarea
@@ -609,7 +609,7 @@ export function SendBundleView({
             </div>
           ) : mode === 'file' ? (
             <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+              <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                 Select File
               </label>
               <div class="border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-2xl p-6 text-center hover:border-emerald-500 dark:hover:border-emerald-400 transition bg-slate-50/50 dark:bg-slate-900/40">
@@ -635,7 +635,7 @@ export function SendBundleView({
                 </label>
                 {selectedFile && (
                   <div class="mt-4 flex flex-col items-center gap-3">
-                    <div class="p-2.5 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-mono inline-flex items-center gap-2">
+                    <div class="p-2.5 bg-white dark:bg-slate-800 rounded-xl text-xs font-mono inline-flex items-center gap-2">
                       <span class="font-bold text-slate-800 dark:text-slate-200">{selectedFile.name}</span>
                       <span class="text-slate-400">({(selectedFile.size / 1024).toFixed(1)} KB)</span>
                       <button
@@ -678,7 +678,7 @@ export function SendBundleView({
             </div>
           ) : (
             <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+              <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                 Voice Note (Opus Audio)
               </label>
 
@@ -813,7 +813,7 @@ export function SendBundleView({
               </span>
             </div>
 
-            <div class="bg-white dark:bg-slate-900/90 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/80 space-y-2 text-xs font-mono">
+            <div class="bg-white dark:bg-slate-900/80 p-3 rounded-xl space-y-2 text-xs font-mono">
               <div class="flex items-center justify-between">
                 <span class="text-slate-400">Bundle ID:</span>
                 <button

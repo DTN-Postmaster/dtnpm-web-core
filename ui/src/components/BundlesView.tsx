@@ -371,7 +371,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
         ) : (
           <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
-              <thead class="bg-slate-50 dark:bg-slate-900/50 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
+              <thead class="bg-slate-50 dark:bg-slate-900/50 text-xs font-semibold text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
                 <tr>
                   <th class="px-3 py-3.5 whitespace-nowrap">Status</th>
                   <th class="px-3 py-3.5 whitespace-nowrap">Auth</th>
@@ -518,10 +518,10 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                 </div>
               ) : bundleDetail ? (
                 <div class="space-y-6">
-                  {/* Metadata Cards Grid */}
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div class="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700">
-                      <div class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">Status</div>
+                  {/* Metadata Strip */}
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 bg-slate-50 dark:bg-slate-900/50 rounded-xl">
+                    <div>
+                      <div class="text-xs font-medium text-slate-500 dark:text-slate-400">Status</div>
                       <div class="mt-1">
                         <span class={`inline-block px-2 py-0.5 text-xs font-semibold rounded-full border ${getStatusBadge(bundleDetail.status)}`}>
                           {bundleDetail.status}
@@ -529,8 +529,8 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                       </div>
                     </div>
 
-                    <div class="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700">
-                      <div class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">MIME Type</div>
+                    <div>
+                      <div class="text-xs font-medium text-slate-500 dark:text-slate-400">MIME Type</div>
                       <div class="mt-1">
                         <span class={`inline-block px-2 py-0.5 text-xs font-semibold rounded-full border ${getMimeBadge(bundleDetail.mime_type)}`}>
                           {bundleDetail.mime_type}
@@ -538,15 +538,15 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                       </div>
                     </div>
 
-                    <div class="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700">
-                      <div class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">Payload Size</div>
+                    <div>
+                      <div class="text-xs font-medium text-slate-500 dark:text-slate-400">Payload Size</div>
                       <div class="mt-1 font-semibold text-slate-900 dark:text-white text-sm">
                         {formatBytes(bundleDetail.payload_size)}
                       </div>
                     </div>
 
-                    <div class="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700">
-                      <div class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">Total Size</div>
+                    <div>
+                      <div class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Size</div>
                       <div class="mt-1 font-semibold text-slate-900 dark:text-white text-sm">
                         {formatBytes(bundleDetail.size)}
                       </div>
@@ -554,29 +554,29 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                   </div>
 
                   {/* EID & Timestamp Information */}
-                  <div class="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-                    <div class="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800">
+                  <div class="divide-y divide-slate-200/70 dark:divide-slate-700/70 text-xs">
+                    <div class="flex justify-between py-2">
                       <span class="text-slate-500 dark:text-slate-400 font-medium">Source EID:</span>
                       <span class="font-mono text-slate-900 dark:text-slate-200">{bundleDetail.source}</span>
                     </div>
-                    <div class="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800">
+                    <div class="flex justify-between py-2">
                       <span class="text-slate-500 dark:text-slate-400 font-medium">Destination EID:</span>
                       <span class="font-mono text-slate-900 dark:text-slate-200">{bundleDetail.destination}</span>
                     </div>
-                    <div class="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800">
+                    <div class="flex justify-between py-2">
                       <span class="text-slate-500 dark:text-slate-400 font-medium">Created:</span>
                       <span class="text-slate-900 dark:text-slate-200">{bundleDetail.created_at}</span>
                     </div>
-                    <div class="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800">
+                    <div class="flex justify-between py-2">
                       <span class="text-slate-500 dark:text-slate-400 font-medium">BPSec BIB (RFC 9103):</span>
                       <SecurityBadge status={bundleDetail.auth_status} showLabel={true} />
                     </div>
-                    <div class="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800">
+                    <div class="flex justify-between py-2">
                       <span class="text-slate-500 dark:text-slate-400 font-medium">Lifetime:</span>
                       <span class="text-slate-900 dark:text-slate-200">{formatLifetime(bundleDetail.lifetime_secs)} ({bundleDetail.lifetime_secs}s)</span>
                     </div>
                     {bundleDetail.storage_name && (
-                      <div class="flex justify-between py-1">
+                      <div class="flex justify-between py-2">
                         <span class="text-slate-500 dark:text-slate-400 font-medium">Disk File:</span>
                         <span class="font-mono text-slate-900 dark:text-slate-200">{bundleDetail.storage_name}</span>
                       </div>
@@ -585,8 +585,8 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
 
                   {/* Routing Extension Blocks (Hop Count, APRS, Spray-and-Wait, TREB) */}
                   {bundleDetail.routing_extensions && (
-                    <div class="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-                      <div class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                    <div class="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+                      <div class="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">
                         <span class="inline-flex items-center gap-1.5"><Icon name="route" size={14} /> Routing Extension Blocks</span>
                       </div>
                       {bundleDetail.routing_extensions.hop_count && (
@@ -687,7 +687,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
 
                     {/* Mode: Preview */}
                     {detailViewMode === 'preview' && (
-                      <div class="bg-slate-50 dark:bg-slate-900/90 rounded-xl p-4 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                      <div class="bg-slate-50 dark:bg-slate-900/70 rounded-xl p-4 overflow-hidden">
                         {bundleDetail.mime_type.startsWith('image/') ? (
                           <div class="flex flex-col items-center justify-center p-4">
                             <img
