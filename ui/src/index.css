@@ -1,6 +1,29 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@source "../../dtnpm-mod-chat/ui/src";
+@source "../../dtnpm-mod-files/ui/src";
+@source "../../dtnpm-mod-senml/ui/src";
+@source "../../dtnpm-mod-rego-routing/ui/src";
+
+@theme {
+  --color-ham-50: #f0fdf4;
+  --color-ham-100: #dcfce7;
+  --color-ham-500: #22c55e;
+  --color-ham-600: #16a34a;
+  --color-ham-700: #15803d;
+  --color-ham-800: #166534;
+  --color-ham-900: #14532d;
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+}
 
 body {
   margin: 0;
