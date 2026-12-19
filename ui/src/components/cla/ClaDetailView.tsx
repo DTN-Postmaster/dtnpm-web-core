@@ -13,7 +13,7 @@ import { ClaStatusBadge } from './ClaStatusBadge';
 import { ClaLiveCockpit } from './ClaLiveCockpit';
 import { ClaConfigTab } from './ClaConfigTab';
 import { ClaPeersScheduleTab } from './ClaPeersScheduleTab';
-import { createDefaultMercuryDraft } from './claHelpers';
+import { createDefaultMercuryDraft, postClaAction } from './claHelpers';
 
 export type ClaDetailTab = 'live' | 'config' | 'peers';
 
@@ -63,6 +63,7 @@ export function ClaDetailView({
   const [nextWindowsUtc, setNextWindowsUtc] = useState<string[]>([]);
   const [validationMsg, setValidationMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [validating, setValidating] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -136,7 +137,9 @@ export function ClaDetailView({
   };
 
   const handleValidateDryRun = async () => {
+    if (validating) return;
     try {
+      setValidating(true);
       const res = await fetch('/api/v1/clas/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -158,6 +161,8 @@ export function ClaDetailView({
       }
     } catch (e: any) {
       setValidationMsg({ ok: false, text: e.message || 'Validation request failed' });
+    } finally {
+      setValidating(false);
     }
   };
 
@@ -229,20 +234,14 @@ export function ClaDetailView({
     const action = isDisabled ? 'enable' : 'disable';
     try {
       setSaving(true);
-      const res = await fetch(`/api/v1/clas/${encodeURIComponent(claName)}/${action}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        setValidationMsg({ ok: false, text: d.error || `Failed to ${action} CLA` });
+      setValidationMsg(null);
+      const result = await postClaAction(claName, action);
+      if (!result.ok) {
+        setValidationMsg({ ok: false, text: result.error || `Failed to ${action} CLA` });
         return;
       }
       onConfigChanged();
       await fetchDetail(true);
-    } catch (e: any) {
-      setValidationMsg({ ok: false, text: e.message || `Failed to ${action} CLA` });
     } finally {
       setSaving(false);
     }
@@ -254,6 +253,7 @@ export function ClaDetailView({
     }
     try {
       setSaving(true);
+      setValidationMsg(null);
       const res = await fetch(`/api/v1/clas/${encodeURIComponent(claName)}`, {
         method: 'DELETE',
       });
@@ -320,6 +320,21 @@ export function ClaDetailView({
 
   return (
     <div class="space-y-5 pb-20">
+      {error && (
+        <div
+          role="alert"
+          class="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-700 text-red-900 dark:text-red-200 text-xs font-medium flex items-center justify-between"
+        >
+          <span>Refresh error: {error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            class="ml-3 font-bold cursor-pointer hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* Permanent Top Control Header */}
       <div class="bg-white dark:bg-slate-800 p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -528,25 +543,16 @@ export function ClaDetailView({
               ) {
                 return;
               }
-              try {
-                const res = await fetch(
-                  `/api/v1/clas/${encodeURIComponent(claName)}/open-window`,
-                  {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ peer, duration_sec: 180 }),
-                  },
-                );
-                if (!res.ok) {
-                  const d = await res.json().catch(() => ({}));
-                  setValidationMsg({ ok: false, text: d.error || `Call failed (HTTP ${res.status})` });
-                  return;
-                }
-                handleTabSwitch('live');
-                await fetchDetail(true);
-              } catch (e: any) {
-                setValidationMsg({ ok: false, text: e.message || 'Call failed' });
+              const result = await postClaAction(claName, 'open-window', {
+                peer,
+                duration_sec: 180,
+              });
+              if (!result.ok) {
+                setValidationMsg({ ok: false, text: result.error || 'Call failed' });
+                return;
               }
+              handleTabSwitch('live');
+              await fetchDetail(true);
             }}
           />
         )}
@@ -586,11 +592,11 @@ export function ClaDetailView({
             </button>
             <button
               type="button"
-              disabled={!otherJsonValid}
+              disabled={validating || saving || !otherJsonValid}
               onClick={handleValidateDryRun}
               class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-400 text-sky-800 dark:text-sky-200 cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
             >
-              Validate (Dry-Run)
+              {validating ? 'Validating...' : 'Validate (Dry-Run)'}
             </button>
             <button
               type="button"

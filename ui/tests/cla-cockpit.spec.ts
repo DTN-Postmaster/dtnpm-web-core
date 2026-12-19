@@ -945,10 +945,16 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
       }),
     );
     await page.route('**/api/v1/clas/tcpcl-dis/enable', async (route) => {
+      if (route.request().method() !== 'POST') {
+        return route.fulfill({ status: 405 });
+      }
       enableCalled = true;
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"IDLE_MANUAL"}' });
     });
     await page.route('**/api/v1/clas/tcpcl-paused/resume', async (route) => {
+      if (route.request().method() !== 'POST') {
+        return route.fulfill({ status: 405 });
+      }
       resumeCalled = true;
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"IDLE_MANUAL"}' });
     });
@@ -961,5 +967,105 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     const pausedCard = page.locator('div.rounded-xl', { hasText: 'tcpcl-paused' }).first();
     await pausedCard.getByRole('button', { name: /^Resume$/i }).click();
     await expect.poll(() => resumeCalled).toBe(true);
+  });
+
+  test('ClaDetailView and ClaLiveCockpit wire Enable/Disable/Pause/Resume to POST endpoints', async ({
+    page,
+  }) => {
+    let currentState = 'DISABLED';
+    let currentEnabled = false;
+    const calls: string[] = [];
+
+    const makeDetail = () => ({
+      server_ts_ms: Date.now(),
+      summary: {
+        ...mockOverview.clas[0],
+        name: 'tcpcl-rf',
+        cla_type: 'tcpclv4',
+        enabled: currentEnabled,
+        state: currentState,
+        recommended_quick_action:
+          currentState === 'DISABLED'
+            ? 'enable'
+            : currentState === 'PAUSED_BY_USER'
+            ? 'resume'
+            : 'open_window',
+      },
+      inherited_callsign: 'KE9BPC',
+      capabilities: {
+        supports_kiss_set_hardware: false,
+        has_cat_rigctld: false,
+        has_managed_modem: false,
+        is_rf: false,
+        unidirectional: false,
+        config_locked_by_session: false,
+      },
+      queue_items: [],
+      console_backlog: [],
+    });
+
+    await page.route('**/api/v1/clas/tcpcl-rf', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(makeDetail()),
+      }),
+    );
+    await page.route('**/api/v1/clas/tcpcl-rf/enable', async (route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ status: 405 });
+      calls.push('POST /enable');
+      currentState = 'IDLE_MANUAL';
+      currentEnabled = true;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"IDLE_MANUAL"}' });
+    });
+    await page.route('**/api/v1/clas/tcpcl-rf/pause', async (route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ status: 405 });
+      calls.push('POST /pause');
+      currentState = 'PAUSED_BY_USER';
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"PAUSED_BY_USER"}' });
+    });
+    await page.route('**/api/v1/clas/tcpcl-rf/resume', async (route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ status: 405 });
+      calls.push('POST /resume');
+      currentState = 'IDLE_MANUAL';
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"IDLE_MANUAL"}' });
+    });
+    await page.route('**/api/v1/clas/tcpcl-rf/disable', async (route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ status: 405 });
+      calls.push('POST /disable');
+      currentState = 'DISABLED';
+      currentEnabled = false;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"DISABLED"}' });
+    });
+
+    await page.goto('/#/station/radio/tcpcl-rf');
+    // 1. Live cockpit Enable CLA button on DISABLED state
+    await page.locator('button', { hasText: 'Enable CLA' }).nth(1).click();
+    await expect.poll(() => calls).toEqual(['POST /enable']);
+
+    // 2. Live cockpit Pause button on IDLE_MANUAL state
+    await page.getByRole('button', { name: /^Pause$/i }).click();
+    await expect.poll(() => calls).toEqual(['POST /enable', 'POST /pause']);
+
+    // 3. Live cockpit Resume button on PAUSED_BY_USER state
+    await page.getByRole('button', { name: /^Resume$/i }).click();
+    await expect.poll(() => calls).toEqual(['POST /enable', 'POST /pause', 'POST /resume']);
+
+    // 4. ClaDetailView header Disable CLA -> Enable CLA
+    await page.getByRole('button', { name: /^Disable CLA$/i }).click();
+    await expect.poll(() => calls).toEqual([
+      'POST /enable',
+      'POST /pause',
+      'POST /resume',
+      'POST /disable',
+    ]);
+    await page.getByRole('button', { name: /^Enable CLA$/i }).first().click();
+    await expect.poll(() => calls).toEqual([
+      'POST /enable',
+      'POST /pause',
+      'POST /resume',
+      'POST /disable',
+      'POST /enable',
+    ]);
   });
 });

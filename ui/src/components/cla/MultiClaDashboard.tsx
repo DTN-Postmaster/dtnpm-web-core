@@ -1,6 +1,6 @@
 import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
-import { Icon, type IconName } from '../Icon';
+import { Icon } from '../Icon';
 import {
   ClaOverviewListResponse,
   ClaSummaryItem,
@@ -10,7 +10,13 @@ import {
 } from './types';
 import { ClaStatusBadge } from './ClaStatusBadge';
 import { ClaDetailTab } from './ClaDetailView';
-import { formatPeerLabel, getPeerKey, isAbortableState } from './claHelpers';
+import {
+  formatPeerLabel,
+  getPeerKey,
+  getQuickActionMeta,
+  isAbortableState,
+  postClaAction,
+} from './claHelpers';
 
 interface PeerStatusInfo {
   address: string;
@@ -145,7 +151,7 @@ export function MultiClaDashboard({
     }
     if (st === 'PAUSED_BY_USER') return 'resume';
     if (st === 'DISABLED') return 'enable';
-    if (st === 'ERROR') return modemManaged ? 'restart_modem' : 'open_window';
+    if (st === 'ERROR') return modemManaged ? 'restart_modem' : 'resume';
     return 'open_window';
   };
 
@@ -227,41 +233,10 @@ export function MultiClaDashboard({
     try {
       setBusyCla(cla.name);
       setActionError(null);
-      let res: Response;
-      if (cla.recommended_quick_action === 'abort') {
-        res = await fetch(`/api/v1/clas/${encodeURIComponent(cla.name)}/abort`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ force: true }),
-        });
-      } else if (cla.recommended_quick_action === 'restart_modem') {
-        res = await fetch(`/api/v1/clas/${encodeURIComponent(cla.name)}/restart-modem`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        });
-      } else if (cla.recommended_quick_action === 'resume') {
-        res = await fetch(`/api/v1/clas/${encodeURIComponent(cla.name)}/resume`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        });
-      } else if (cla.recommended_quick_action === 'enable') {
-        res = await fetch(`/api/v1/clas/${encodeURIComponent(cla.name)}/enable`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        });
-      } else {
-        res = await fetch(`/api/v1/clas/${encodeURIComponent(cla.name)}/open-window`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ duration_sec: 180, until_drained: true }),
-        });
-      }
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        setActionError(errData.error || `Action failed on '${cla.name}' (HTTP ${res.status})`);
+      const meta = getQuickActionMeta(cla.recommended_quick_action, cla.state);
+      const result = await postClaAction(cla.name, meta.endpoint, meta.body);
+      if (!result.ok) {
+        setActionError(result.error || `Action failed on '${cla.name}'`);
       }
       await fetchOverview();
     } catch (e: any) {
@@ -305,7 +280,7 @@ export function MultiClaDashboard({
             <span class="inline-flex items-center gap-1"><Icon name="check" size={13} /> {nodeSummary.active_count} Online</span>
           </span>
           <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-semibold border border-slate-200 dark:border-slate-700">
-            ◷ {nodeSummary.scheduled_idle_count} Idle (Cron)
+            <span class="inline-flex items-center gap-1"><Icon name="clock" size={13} /> {nodeSummary.scheduled_idle_count} Idle (Scheduled)</span>
           </span>
           {nodeSummary.error_count > 0 && (
             <span class="px-2.5 py-1 rounded-lg bg-red-100 dark:bg-red-950 text-red-900 dark:text-red-200 font-bold border border-red-300 dark:border-red-700">
@@ -365,25 +340,10 @@ export function MultiClaDashboard({
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredClas.map((cla) => {
             const rawCfg = cla.config || {};
-            const quickIcon: IconName =
-              cla.recommended_quick_action === 'abort'
-                ? 'square'
-                : cla.recommended_quick_action === 'restart_modem'
-                ? 'refresh-cw'
-                : cla.recommended_quick_action === 'resume' ||
-                    cla.recommended_quick_action === 'enable'
-                ? 'play'
-                : 'zap';
-            const quickLabel =
-              cla.recommended_quick_action === 'abort'
-                ? 'Abort'
-                : cla.recommended_quick_action === 'restart_modem'
-                ? 'Restart'
-                : cla.recommended_quick_action === 'resume'
-                ? 'Resume'
-                : cla.recommended_quick_action === 'enable'
-                ? 'Enable'
-                : 'Open';
+            const { icon: quickIcon, label: quickLabel } = getQuickActionMeta(
+              cla.recommended_quick_action,
+              cla.state,
+            );
 
             return (
               <div

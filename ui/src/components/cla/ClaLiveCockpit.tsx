@@ -7,6 +7,7 @@ import { EspHardwareDrawer } from './EspHardwareDrawer';
 import { formatMmSs, isTelemetryStale, isTotAlertActive } from '../../utils/telemetryGuards';
 import { playChime } from '../../utils/audio';
 import { formatAgeShort, AtlasHeardItem } from '../AtlasView';
+import { postClaAction } from './claHelpers';
 
 interface ClaLiveCockpitProps {
   detail: ClaDetailResponse;
@@ -182,21 +183,13 @@ export function ClaLiveCockpit({
       try {
         setActionBusy(true);
         setActionMsg(null);
-        const res = await fetch(`/api/v1/clas/${encodeURIComponent(summary.name)}/${path}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: body !== undefined ? JSON.stringify(body) : '{}',
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setActionMsg({ ok: false, text: data.error || `HTTP ${res.status}` });
+        const result = await postClaAction(summary.name, path, body);
+        if (!result.ok) {
+          setActionMsg({ ok: false, text: result.error });
           return false;
         }
         onActionDone();
         return true;
-      } catch (e: any) {
-        setActionMsg({ ok: false, text: e.message || 'Network error' });
-        return false;
       } finally {
         setActionBusy(false);
       }
@@ -326,8 +319,9 @@ export function ClaLiveCockpit({
           {canManageAdmin && (
             <button
               type="button"
+              disabled={actionBusy}
               onClick={() => callAction('resume')}
-              class="px-3 py-1.5 min-h-[40px] rounded-lg bg-yellow-600 hover:bg-yellow-700 text-white font-bold cursor-pointer"
+              class="px-3 py-1.5 min-h-[40px] rounded-lg bg-yellow-600 hover:bg-yellow-700 text-white font-bold cursor-pointer disabled:opacity-50"
             >
               Resume Schedule
             </button>
@@ -348,8 +342,9 @@ export function ClaLiveCockpit({
           {canManageAdmin && capabilities.has_managed_modem && (
             <button
               type="button"
+              disabled={actionBusy}
               onClick={() => callAction('restart-modem')}
-              class="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold cursor-pointer"
+              class="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold cursor-pointer disabled:opacity-50"
             >
               Restart Modem
             </button>
@@ -359,14 +354,21 @@ export function ClaLiveCockpit({
 
       {actionMsg && (
         <div
-          role="status"
-          class={`p-3 rounded-xl text-xs font-medium border ${
+          role={actionMsg.ok ? 'status' : 'alert'}
+          class={`p-3 rounded-xl text-xs font-medium border flex items-center justify-between ${
             actionMsg.ok
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-red-50 border-red-300 text-red-900'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+              : 'bg-red-50 dark:bg-red-950/50 border-red-300 dark:border-red-700 text-red-900 dark:text-red-200'
           }`}
         >
-          {actionMsg.text}
+          <span>{actionMsg.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionMsg(null)}
+            class="ml-3 font-bold cursor-pointer hover:underline"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -404,7 +406,7 @@ export function ClaLiveCockpit({
                 disabled={actionBusy}
                 onClick={handleAbortClick}
                 title="Shortcut: Ctrl + Shift + X"
-                class={`w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-black text-sm text-white bg-red-700 hover:bg-red-800 border-2 border-red-950 transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 ${
+                class={`w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-black text-sm text-white bg-red-700 hover:bg-red-800 border-2 border-red-950 transition cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 ${
                   totActive ? 'ring-4 ring-red-400 animate-pulse' : ''
                 }`}
               >
@@ -418,7 +420,7 @@ export function ClaLiveCockpit({
                   type="button"
                   disabled={actionBusy}
                   onClick={() => setOpenWindowOpen(!openWindowOpen)}
-                  class="w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-700 hover:bg-emerald-800 transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                  class="w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-700 hover:bg-emerald-800 transition cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
                 >
                   <span class="inline-flex items-center gap-1.5"><Icon name="zap" size={13} /> Open Contact Now</span>
                 </button>
@@ -426,7 +428,7 @@ export function ClaLiveCockpit({
                   type="button"
                   disabled={actionBusy}
                   onClick={() => callAction('pause')}
-                  class="w-full sm:w-auto min-h-12 px-4 py-2.5 rounded-xl font-semibold text-xs border border-amber-400 text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
+                  class="w-full sm:w-auto min-h-12 px-4 py-2.5 rounded-xl font-semibold text-xs border border-amber-400 text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
                 >
                   <span class="inline-flex items-center gap-1.5"><Icon name="pause" size={13} /> Pause</span>
                 </button>
@@ -438,7 +440,7 @@ export function ClaLiveCockpit({
                 type="button"
                 disabled={actionBusy}
                 onClick={() => callAction(state === 'DISABLED' ? 'enable' : 'resume')}
-                class="w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-sky-700 hover:bg-sky-800 transition cursor-pointer"
+                class="w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-sky-700 hover:bg-sky-800 transition cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
               >
                 <span class="inline-flex items-center gap-1.5">
                   <Icon name="play" size={13} />{' '}
@@ -456,7 +458,7 @@ export function ClaLiveCockpit({
                 type="button"
                 disabled={actionBusy}
                 onClick={() => callAction('restart-modem')}
-                class="w-full sm:w-auto min-h-12 px-4 py-2.5 rounded-xl font-semibold text-xs border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                class="w-full sm:w-auto min-h-12 px-4 py-2.5 rounded-xl font-semibold text-xs border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
               >
                 <span class="inline-flex items-center gap-1.5"><Icon name="refresh-cw" size={13} /> Restart Modem</span>
               </button>
@@ -557,6 +559,7 @@ export function ClaLiveCockpit({
               <div class="flex items-end gap-2">
                 <button
                   type="button"
+                  disabled={actionBusy}
                   onClick={async () => {
                     const parsed = Number(windowDurationInput.trim() || '10');
                     const clampedMin = Number.isFinite(parsed)
@@ -570,7 +573,7 @@ export function ClaLiveCockpit({
                       until_drained: clampedMin === 0,
                     });
                   }}
-                  class="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white cursor-pointer"
+                  class="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white cursor-pointer disabled:opacity-50"
                 >
                   Start Window
                 </button>
@@ -602,11 +605,12 @@ export function ClaLiveCockpit({
             <div class="flex gap-2">
               <button
                 type="button"
+                disabled={actionBusy}
                 onClick={async () => {
                   setAbortConfirmOpen(false);
                   await callAction('abort', { force: true });
                 }}
-                class="px-4 py-2 rounded-lg bg-red-700 text-white font-bold cursor-pointer"
+                class="px-4 py-2 rounded-lg bg-red-700 text-white font-bold cursor-pointer disabled:opacity-50"
               >
                 Confirm Abort
               </button>
@@ -653,7 +657,10 @@ export function ClaLiveCockpit({
             <div class="space-y-2 text-xs font-mono" aria-live="off">
               <div class="flex items-center justify-between">
                 <span class="text-slate-500">S-Meter:</span>
-                <span class="font-bold text-slate-900 dark:text-white">
+                <span
+                  class="font-bold text-slate-900 dark:text-white"
+                  aria-label={`S-meter ${cat.s_meter || 'S0'}, ${cat.rssi_dbm ?? 'unknown'} dBm`}
+                >
                   {(() => {
                     const sMatch = /^S(\d)/i.exec(cat.s_meter || 'S0');
                     const filled = Math.min(9, Math.max(0, Number(sMatch?.[1] ?? 0)));
@@ -929,7 +936,8 @@ export function ClaLiveCockpit({
               />
               <button
                 type="submit"
-                class="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-900 dark:bg-emerald-700 text-white cursor-pointer"
+                disabled={actionBusy}
+                class="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-900 dark:bg-emerald-700 text-white cursor-pointer disabled:opacity-50"
               >
                 Send
               </button>
