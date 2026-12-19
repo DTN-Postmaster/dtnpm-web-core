@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { sanitizeAudioMimeType } from '../src/utils/audio';
 
 const mockBundles = [
   {
@@ -188,5 +189,162 @@ test.describe('Bundle Storage Inspector & Multi-Format Viewer', () => {
 
     // Success notification should be displayed
     await expect(page.locator('text=deleted successfully')).toBeVisible();
+  });
+
+  test('renders <audio> player sources using actual bundle mime_type with untyped fallback (P1-17)', async ({ page }) => {
+    const audioCases: Array<{
+      id: string;
+      mimeType: string;
+      expectedTypedSource: string | null;
+    }> = [
+      { id: '[dtn://f4jxq/, 2001, 0]', mimeType: 'audio/wav', expectedTypedSource: 'audio/wav' },
+      { id: '[dtn://f4jxq/, 2002, 0]', mimeType: 'audio/mpeg', expectedTypedSource: 'audio/mpeg' },
+      { id: '[dtn://f4jxq/, 2003, 0]', mimeType: 'audio/flac', expectedTypedSource: 'audio/flac' },
+      { id: '[dtn://f4jxq/, 2004, 0]', mimeType: 'audio/mp4', expectedTypedSource: 'audio/mp4' },
+      { id: '[dtn://f4jxq/, 2005, 0]', mimeType: 'audio/ogg', expectedTypedSource: 'audio/ogg' },
+      {
+        id: '[dtn://f4jxq/, 2006, 0]',
+        mimeType: 'audio/ogg; codecs=opus',
+        expectedTypedSource: 'audio/ogg; codecs=opus',
+      },
+      { id: '[dtn://f4jxq/, 2007, 0]', mimeType: 'audio/webm', expectedTypedSource: 'audio/webm' },
+      {
+        id: '[dtn://f4jxq/, 2008, 0]',
+        mimeType: 'audio/webm; codecs=opus',
+        expectedTypedSource: 'audio/webm; codecs=opus',
+      },
+      {
+        id: '[dtn://f4jxq/, 2009, 0]',
+        mimeType: 'AUDIO/WAV; charset=binary',
+        expectedTypedSource: 'audio/wav',
+      },
+      {
+        id: '[dtn://f4jxq/, 2010, 0]',
+        mimeType: 'audio/',
+        expectedTypedSource: null,
+      },
+    ];
+
+    const audioSummaries = audioCases.map((c, idx) => ({
+      id: c.id,
+      source: 'dtn://f4jxq/audio',
+      destination: `dtn://remote/audio-${idx}`,
+      creation_time: 2001 + idx,
+      created_at: '2026-11-04T12:10:00Z',
+      lifetime_secs: 3600,
+      size: 4096,
+      status: 'New',
+    }));
+
+    const detailById = new Map(
+      audioCases.map((c, idx) => [
+        c.id,
+        {
+          ...audioSummaries[idx],
+          mime_type: c.mimeType,
+          is_binary: true,
+          payload_size: 4096,
+          storage_name: `audio_${idx}.bin`,
+          payload_preview: null,
+          hex_dump: '00000000  00 01 02 03  ....',
+        },
+      ]),
+    );
+
+    await page.route('**/api/v1/bundles*', async (route) => {
+      const url = new URL(route.request().url());
+      const id = url.searchParams.get('id');
+
+      if (url.pathname.endsWith('/payload')) {
+        const detail = id ? detailById.get(id) : undefined;
+        await route.fulfill({
+          status: 200,
+          contentType: detail?.mime_type || 'application/octet-stream',
+          body: '',
+        });
+        return;
+      }
+
+      if (id && detailById.has(id)) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(detailById.get(id)),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(audioSummaries),
+      });
+    });
+
+    await page.goto('/#/station/bundles');
+
+    for (let idx = 0; idx < audioCases.length; idx++) {
+      const audioCase = audioCases[idx];
+      const expectedSrc = `/api/v1/bundles/payload?id=${encodeURIComponent(audioCase.id)}`;
+
+      const row = page.locator('tbody tr', { hasText: `dtn://remote/audio-${idx}` });
+      await row.locator('button:has-text("Inspect")').click();
+
+      await expect(page.locator('h3:has-text("Bundle Inspector")')).toBeVisible();
+      const audioEl = page.locator('div[role="dialog"] audio');
+      await expect(audioEl).toBeVisible();
+      await expect(audioEl).toHaveAttribute('controls', '');
+      expect(await audioEl.getAttribute('src')).toBeNull();
+
+      const sources = audioEl.locator('source');
+      if (audioCase.expectedTypedSource !== null) {
+        await expect(sources).toHaveCount(2);
+        await expect(sources.nth(0)).toHaveAttribute('src', expectedSrc);
+        await expect(sources.nth(0)).toHaveAttribute('type', audioCase.expectedTypedSource);
+        await expect(sources.nth(1)).toHaveAttribute('src', expectedSrc);
+        expect(await sources.nth(1).getAttribute('type')).toBeNull();
+
+        if (!audioCase.expectedTypedSource.startsWith('audio/ogg')) {
+          const allTypes = await sources.evaluateAll((els) =>
+            els.map((el) => el.getAttribute('type')).filter((t): t is string => t !== null),
+          );
+          expect(allTypes.every((t) => !t.includes('audio/ogg'))).toBe(true);
+        }
+      } else {
+        await expect(sources).toHaveCount(1);
+        await expect(sources.nth(0)).toHaveAttribute('src', expectedSrc);
+        expect(await sources.nth(0).getAttribute('type')).toBeNull();
+      }
+
+      await page.locator('button[aria-label="Close modal"]').click();
+      await expect(page.locator('h3:has-text("Bundle Inspector")')).not.toBeVisible();
+    }
+  });
+});
+
+test.describe('sanitizeAudioMimeType helper', () => {
+  test('accepts standard audio/* MIME types and validated codecs while stripping unsafe input', () => {
+    expect(sanitizeAudioMimeType('audio/wav')).toBe('audio/wav');
+    expect(sanitizeAudioMimeType('audio/mpeg')).toBe('audio/mpeg');
+    expect(sanitizeAudioMimeType('audio/flac')).toBe('audio/flac');
+    expect(sanitizeAudioMimeType('audio/mp4')).toBe('audio/mp4');
+    expect(sanitizeAudioMimeType('audio/ogg')).toBe('audio/ogg');
+    expect(sanitizeAudioMimeType('audio/ogg; codecs=opus')).toBe('audio/ogg; codecs=opus');
+    expect(sanitizeAudioMimeType('audio/webm')).toBe('audio/webm');
+    expect(sanitizeAudioMimeType('audio/webm; codecs=opus')).toBe('audio/webm; codecs=opus');
+    expect(sanitizeAudioMimeType('audio/mp4; codecs="mp4a.40.2"')).toBe('audio/mp4; codecs=mp4a.40.2');
+    expect(sanitizeAudioMimeType('audio/ogg; codecs="vorbis, opus"')).toBe('audio/ogg; codecs="vorbis, opus"');
+    expect(sanitizeAudioMimeType(' AUDIO/WAV ; charset=binary ')).toBe('audio/wav');
+    expect(sanitizeAudioMimeType('audio/ogg; codecs=opus; extra=1')).toBe('audio/ogg; codecs=opus');
+    expect(sanitizeAudioMimeType('audio/ogg; codecs=bad/codec')).toBe('audio/ogg');
+    expect(sanitizeAudioMimeType('audio/ogg; codecs=opus,')).toBe('audio/ogg');
+    expect(sanitizeAudioMimeType('audio/wav; note="a; codecs=opus; b"')).toBe('audio/wav');
+    expect(sanitizeAudioMimeType(`audio/wav; pad=${'a'.repeat(600)}`)).toBeNull();
+    expect(sanitizeAudioMimeType('audio/')).toBeNull();
+    expect(sanitizeAudioMimeType('')).toBeNull();
+    expect(sanitizeAudioMimeType(null)).toBeNull();
+    expect(sanitizeAudioMimeType('video/webm')).toBeNull();
+    expect(sanitizeAudioMimeType('application/octet-stream')).toBeNull();
+    expect(sanitizeAudioMimeType('audio/wav" onclick="alert(1)')).toBeNull();
   });
 });

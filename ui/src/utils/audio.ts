@@ -1,3 +1,84 @@
+const AUDIO_ESSENCE_RE = /^audio\/[a-z0-9][a-z0-9._+-]{0,126}$/;
+const CODEC_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const MAX_CODEC_TOKENS = 4;
+const MAX_MIME_LENGTH = 512;
+
+function splitMimeParameters(input: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  let escaped = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      current += ch;
+      escaped = false;
+    } else if (ch === '\\' && inQuotes) {
+      current += ch;
+      escaped = true;
+    } else if (ch === '"') {
+      inQuotes = !inQuotes;
+      current += ch;
+    } else if (ch === ';' && !inQuotes) {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return parts;
+}
+
+/**
+ * Validates and sanitizes an `audio/*` MIME type for use in HTML `<source type="...">`.
+ *
+ * - Normalizes the MIME essence (`audio/<subtype>`) to lowercase and validates safe RFC 6838 chars.
+ * - Preserves a single validated `codecs` parameter (e.g. `audio/ogg; codecs=opus`,
+ *   `audio/webm; codecs=opus`, `audio/mp4; codecs=mp4a.40.2`) and strips unexpected parameters.
+ * - Returns `null` for empty, overlong, malformed, or non-`audio/*` MIME types so callers omit
+ *   `type` and rely on browser sniffing / HTTP `Content-Type`.
+ */
+export function sanitizeAudioMimeType(mimeType: string | null | undefined): string | null {
+  if (!mimeType || mimeType.length > MAX_MIME_LENGTH) return null;
+
+  const parts = splitMimeParameters(mimeType);
+  const essence = parts[0].trim().toLowerCase();
+  if (!AUDIO_ESSENCE_RE.test(essence)) {
+    return null;
+  }
+
+  for (let i = 1; i < parts.length; i++) {
+    const segment = parts[i].trim();
+    if (!segment) continue;
+
+    const eqIdx = segment.indexOf('=');
+    if (eqIdx <= 0) continue;
+
+    const paramName = segment.slice(0, eqIdx).trim().toLowerCase();
+    if (paramName !== 'codecs') continue;
+
+    let rawValue = segment.slice(eqIdx + 1).trim();
+    if (rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')) {
+      rawValue = rawValue.slice(1, -1).trim();
+    }
+
+    const tokens = rawValue.split(',').map((token) => token.trim());
+    if (
+      tokens.length > 0 &&
+      tokens.length <= MAX_CODEC_TOKENS &&
+      tokens.every((token) => CODEC_TOKEN_RE.test(token))
+    ) {
+      const formattedCodecs = tokens.length === 1 ? tokens[0] : `"${tokens.join(', ')}"`;
+      return `${essence}; codecs=${formattedCodecs}`;
+    }
+    break;
+  }
+
+  return essence;
+}
+
 /**
  * Synthesizes a discrete notification chime using the standard Web Audio API.
  * Requires zero external audio files.

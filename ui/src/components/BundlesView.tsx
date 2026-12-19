@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import { renderMarkdown } from '../utils/markdown';
+import { sanitizeAudioMimeType } from '../utils/audio';
 import { SecurityBadge } from './SecurityBadge';
 import { Icon } from './Icon';
 
@@ -100,39 +101,40 @@ function getStatusBadge(status: string) {
 }
 
 function getMimeBadge(mime: string) {
-  if (mime.startsWith('image/')) {
+  const normalized = (mime || '').trim().toLowerCase();
+  if (normalized.startsWith('image/')) {
     return 'bg-pink-100 text-pink-800 dark:bg-pink-950 dark:text-pink-300 border-pink-300';
   }
-  if (mime.startsWith('video/')) {
+  if (normalized.startsWith('video/')) {
     return 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border-sky-300';
   }
-  if (mime.startsWith('audio/')) {
+  if (normalized.startsWith('audio/')) {
     return 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300 border-teal-300';
   }
-  if (mime.includes('pdf')) {
+  if (normalized.includes('pdf')) {
     return 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300';
   }
   if (
-    mime.includes('zip') ||
-    mime.includes('compressed') ||
-    mime.includes('tar') ||
-    mime.includes('gzip') ||
-    mime.includes('zstd') ||
-    mime.includes('xz') ||
-    mime.includes('bzip')
+    normalized.includes('zip') ||
+    normalized.includes('compressed') ||
+    normalized.includes('tar') ||
+    normalized.includes('gzip') ||
+    normalized.includes('zstd') ||
+    normalized.includes('xz') ||
+    normalized.includes('bzip')
   ) {
     return 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300 border-cyan-300';
   }
-  if (mime.includes('sqlite') || mime.includes('sql')) {
+  if (normalized.includes('sqlite') || normalized.includes('sql')) {
     return 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-300';
   }
-  if (mime.includes('gpx') || mime.includes('kml') || mime.includes('geo')) {
+  if (normalized.includes('gpx') || normalized.includes('kml') || normalized.includes('geo')) {
     return 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300 border-teal-300';
   }
-  if (mime.includes('senml') || mime.includes('json')) {
+  if (normalized.includes('senml') || normalized.includes('json')) {
     return 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-300';
   }
-  if (mime.includes('markdown') || mime.startsWith('text/')) {
+  if (normalized.includes('markdown') || normalized.startsWith('text/')) {
     return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300';
   }
   return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300 border-slate-300';
@@ -263,6 +265,16 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
       statusFilter === 'ALL' || b.status.toUpperCase() === statusFilter.toUpperCase();
     return matchesSearch && matchesStatus;
   });
+
+  const detailPayloadUrl = bundleDetail
+    ? `/api/v1/bundles/payload?id=${encodeURIComponent(bundleDetail.id)}`
+    : '';
+  const detailAudioMimeType = bundleDetail
+    ? sanitizeAudioMimeType(bundleDetail.mime_type)
+    : null;
+  const isDetailAudio =
+    bundleDetail !== null &&
+    (bundleDetail.mime_type || '').trim().toLowerCase().startsWith('audio/');
 
   return (
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -691,7 +703,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                         {bundleDetail.mime_type.startsWith('image/') ? (
                           <div class="flex flex-col items-center justify-center p-4">
                             <img
-                              src={`/api/v1/bundles/payload?id=${encodeURIComponent(bundleDetail.id)}`}
+                              src={detailPayloadUrl}
                               alt="Bundle Image Payload"
                               class="max-h-96 max-w-full rounded-lg shadow-md border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-950 p-2"
                             />
@@ -708,7 +720,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                               class="max-h-96 max-w-full rounded-lg shadow-md border border-slate-200 dark:border-slate-700 bg-black"
                             >
                               <source
-                                src={`/api/v1/bundles/payload?id=${encodeURIComponent(bundleDetail.id)}`}
+                                src={detailPayloadUrl}
                                 type={bundleDetail.mime_type}
                               />
                               Your browser does not support the video element.
@@ -717,21 +729,22 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
                               {bundleDetail.mime_type} · {formatBytes(bundleDetail.payload_size)}
                             </div>
                           </div>
-                        ) : bundleDetail.mime_type.startsWith('audio/') ? (
+                        ) : isDetailAudio ? (
                           <div class="flex flex-col items-center justify-center p-6 space-y-4">
                             <div class="flex justify-center"><Icon name="mic" size={36} className="text-slate-400" /></div>
                             <audio
+                              key={`${bundleDetail.id}:${detailAudioMimeType ?? ''}`}
                               controls
+                              preload="metadata"
                               class="w-full max-w-md"
                             >
-                              <source
-                                src={`/api/v1/bundles/payload?id=${encodeURIComponent(bundleDetail.id)}`}
-                                type="audio/ogg; codecs=opus"
-                              />
-                              <source
-                                src={`/api/v1/bundles/payload?id=${encodeURIComponent(bundleDetail.id)}`}
-                                type="audio/ogg"
-                              />
+                              {detailAudioMimeType && (
+                                <source
+                                  src={detailPayloadUrl}
+                                  type={detailAudioMimeType}
+                                />
+                              )}
+                              <source src={detailPayloadUrl} />
                               Your browser does not support the audio element.
                             </audio>
                             <div class="text-xs text-slate-500 dark:text-slate-400 font-mono">
@@ -845,7 +858,7 @@ export function BundlesView({ onRefresh, canManageAdmin = true }: BundlesViewPro
               <div class="flex items-center space-x-3">
                 {bundleDetail && (
                   <a
-                    href={`/api/v1/bundles/payload?id=${encodeURIComponent(bundleDetail.id)}`}
+                    href={detailPayloadUrl}
                     download
                     class="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors flex items-center space-x-2"
                   >
