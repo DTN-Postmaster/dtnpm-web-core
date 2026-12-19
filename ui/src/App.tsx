@@ -13,6 +13,7 @@ import { SenmlView } from '@dtnpm/mod-senml-ui';
 import { LogRecord } from './components/LogsView';
 import { playChime } from './utils/audio';
 import {
+  buildChatNotificationPayload,
   getNotificationPermission,
   requestNotificationPermission,
   isNotificationEnabled,
@@ -456,12 +457,17 @@ export function App() {
           if (soundEnabledRef.current) {
             playChime();
           }
-          if (document.visibilityState === 'hidden' && notifEnabledRef.current) {
+          if (
+            document.visibilityState === 'hidden' &&
+            notifEnabledRef.current &&
+            msg?.direction !== 'outbound'
+          ) {
+            const payload = buildChatNotificationPayload(msg);
             sendWebNotification(
-              `[DTN Chat] ${msg.source}`,
+              payload.title,
               {
-                body: msg.text || 'New message received',
-                tag: `dtn-chat-${msg.source}`,
+                body: payload.body,
+                tag: payload.tag,
               },
               () => navigateToTab('chat')
             );

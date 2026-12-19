@@ -28,14 +28,57 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   }
 }
 
+export interface ChatNotificationInput {
+  sender_eid?: string | null;
+  conversation_peer?: string | null;
+  content?: string | null;
+}
+
+export interface ChatNotificationPayload {
+  title: string;
+  body: string;
+  tag: string;
+}
+
+const MAX_NOTIFICATION_BODY_LENGTH = 240;
+
+export function buildChatNotificationPayload(
+  msg: ChatNotificationInput | null | undefined
+): ChatNotificationPayload {
+  const sender =
+    (typeof msg?.sender_eid === 'string' && msg.sender_eid.trim()) ||
+    (typeof msg?.conversation_peer === 'string' && msg.conversation_peer.trim()) ||
+    'Unknown station';
+
+  const rawContent = typeof msg?.content === 'string' ? msg.content.trim() : '';
+  const body =
+    rawContent.length > MAX_NOTIFICATION_BODY_LENGTH
+      ? `${rawContent.slice(0, MAX_NOTIFICATION_BODY_LENGTH - 3)}...`
+      : rawContent || 'New message received';
+
+  return {
+    title: `[DTN Chat] ${sender}`,
+    body,
+    tag: `dtn-chat-${sender}`,
+  };
+}
+
 export function isNotificationEnabled(): boolean {
   if (!isNotificationSupported()) return false;
-  const stored = localStorage.getItem('dtn_web_notifications_enabled');
-  return stored !== 'false' && Notification.permission === 'granted';
+  try {
+    const stored = localStorage.getItem('dtn_web_notifications_enabled');
+    return stored !== 'false' && Notification.permission === 'granted';
+  } catch {
+    return Notification.permission === 'granted';
+  }
 }
 
 export function setNotificationEnabled(enabled: boolean) {
-  localStorage.setItem('dtn_web_notifications_enabled', enabled ? 'true' : 'false');
+  try {
+    localStorage.setItem('dtn_web_notifications_enabled', enabled ? 'true' : 'false');
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
 }
 
 export function sendWebNotification(

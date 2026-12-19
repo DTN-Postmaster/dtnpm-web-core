@@ -1,5 +1,11 @@
 import { h } from 'preact';
+import { useState } from 'preact/hooks';
 import { NotificationPermissionState } from '../utils/notifications';
+import {
+  dismissIosInstallGuide,
+  isIosInstallGuideDismissed,
+  isIosSafari,
+} from '../utils/pwa';
 import { AuthState } from './LoginModal';
 import { Icon, type IconName } from './Icon';
 
@@ -48,6 +54,15 @@ export function Navbar({
   authState,
   onLogout,
 }: NavbarProps) {
+  const [showIosInstallGuide, setShowIosInstallGuide] = useState<boolean>(
+    () => isIosSafari() && !isIosInstallGuideDismissed()
+  );
+
+  const handleDismissIosInstallGuide = () => {
+    dismissIosInstallGuide();
+    setShowIosInstallGuide(false);
+  };
+
   const allTabs: Array<{
     id: NavTabId;
     label: string;
@@ -256,6 +271,44 @@ export function Navbar({
           </div>
         </div>
       </header>
+
+      {/* iOS / Safari Add to Home Screen guidance banner */}
+      {!canInstall && showIosInstallGuide && (
+        <div
+          role="region"
+          aria-label="Install app on iOS Safari"
+          class="bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-700"
+        >
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-200">
+            <div class="flex items-center flex-wrap gap-1.5">
+              <Icon name="smartphone" size={15} className="text-emerald-600 dark:text-emerald-400" />
+              <span class="font-semibold text-slate-900 dark:text-white">Install app:</span>
+              <span class="inline-flex items-center flex-wrap gap-1">
+                <span>Tap</span>
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 font-medium text-slate-800 dark:text-slate-100">
+                  <Icon name="share" size={12} />
+                  <span>Share</span>
+                </span>
+                <span aria-hidden="true">&gt;</span>
+                <span class="sr-only">, then</span>
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 font-medium text-slate-800 dark:text-slate-100">
+                  <Icon name="square-plus" size={12} />
+                  <span>Add to Home Screen</span>
+                </span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissIosInstallGuide}
+              class="p-2 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-colors shrink-0 min-h-[48px] min-w-[48px] flex items-center justify-center"
+              title="Dismiss iOS install guide"
+              aria-label="Dismiss iOS install guide"
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Bottom Navigation Bar (Fixed thumb zone) */}
       <nav

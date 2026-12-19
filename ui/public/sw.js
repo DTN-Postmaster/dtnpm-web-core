@@ -1,6 +1,6 @@
-// Hardy DTN Ham BPA - Service Worker
-const CACHE_NAME = 'hardy-ham-shell-v1';
-const DATA_CACHE_NAME = 'hardy-ham-data-v1';
+// DTN Postmaster BPA - Service Worker
+const CACHE_NAME = 'hardy-ham-shell-v2';
+const DATA_CACHE_NAME = 'hardy-ham-data-v2';
 
 const PRECACHE_URLS = [
   '/',
@@ -11,13 +11,30 @@ const PRECACHE_URLS = [
   '/icons/icon-512.png',
 ];
 
-// Precache static app shell on install
+function isSseRequest(request, url) {
+  const accept = (request.headers.get('accept') || '').toLowerCase();
+  if (accept.includes('text/event-stream')) {
+    return true;
+  }
+
+  const rawPath = url.pathname;
+  const pathname =
+    rawPath.length > 1 && rawPath.endsWith('/') ? rawPath.slice(0, -1) : rawPath;
+
+  return (
+    pathname === '/api/v1/events' ||
+    pathname.startsWith('/api/v1/events/') ||
+    pathname === '/api/senml/v1/stream' ||
+    pathname.startsWith('/api/senml/v1/stream/') ||
+    pathname.endsWith('/stream') ||
+    pathname.endsWith('/events')
+  );
+}
+
+// Precache static app shell on install (stay in waiting state until operator confirms update)
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
   );
 });
 
@@ -32,6 +49,7 @@ self.addEventListener('activate', (event) => {
             if (name !== CACHE_NAME && name !== DATA_CACHE_NAME) {
               return caches.delete(name);
             }
+            return Promise.resolve(false);
           })
         );
       })
@@ -50,8 +68,17 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // 1. Bypass Server-Sent Events (SSE) and mutating requests completely
-  if (url.pathname.startsWith('/api/v1/events') || event.request.method !== 'GET') {
+  // 0. Ignore cross-origin requests (e.g. browser extensions or external resources)
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // 1. Bypass non-GET requests, SW script itself, and all Server-Sent Events (SSE) streams completely
+  if (
+    event.request.method !== 'GET' ||
+    url.pathname === '/sw.js' ||
+    isSseRequest(event.request, url)
+  ) {
     return;
   }
 
@@ -61,22 +88,25 @@ self.addEventListener('fetch', (event) => {
       fetch(event.request).catch(async () => {
         const cache = await caches.open(CACHE_NAME);
         const cached = await cache.match('/index.html');
-        return cached || new Response('Offline - Hardy DTN Ham', { status: 503 });
+        return cached || new Response('Offline - DTN Postmaster', { status: 503 });
       })
     );
     return;
   }
 
-  // 3. Read-only API endpoints (/api/v1/): Network-First with cache fallback
-  if (url.pathname.startsWith('/api/v1/')) {
+  // 3. All read-only API endpoints (/api/*): Network-First with cache fallback
+  if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          if (response.status === 200) {
+          const contentType = (response.headers.get('content-type') || '').toLowerCase();
+          if (response.status === 200 && !contentType.includes('text/event-stream')) {
             const clone = response.clone();
-            caches.open(DATA_CACHE_NAME).then((cache) => {
-              cache.put(event.request, clone);
-            });
+            const cacheWrite = caches
+              .open(DATA_CACHE_NAME)
+              .then((cache) => cache.put(event.request, clone))
+              .catch(() => {});
+            event.waitUntil(cacheWrite);
           }
           return response;
         })
@@ -90,7 +120,7 @@ self.addEventListener('fetch', (event) => {
             JSON.stringify({ offline: true, error: 'Offline consultation mode' }),
             {
               headers: { 'Content-Type': 'application/json' },
-              status: 200,
+              status: 503,
             }
           );
         })
@@ -100,30 +130,30 @@ self.addEventListener('fetch', (event) => {
 
   // 4. Static assets (JS, CSS, images, icons): Stale-While-Revalidate / Cache-First
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Fetch in background to update cache for next time
-        fetch(event.request)
-          .then((networkResponse) => {
-            if (networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(event.request, networkResponse);
-              });
-            }
-          })
-          .catch(() => {});
-        return cachedResponse;
-      }
-
-      return fetch(event.request).then((networkResponse) => {
-        if (networkResponse.status === 200) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, clone);
-          });
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cachedResponse) => {
+        if (cachedResponse) {
+          // Fetch in background to update cache for next time
+          const revalidate = fetch(event.request)
+            .then((networkResponse) => {
+              if (networkResponse.status === 200) {
+                return cache.put(event.request, networkResponse);
+              }
+              return undefined;
+            })
+            .catch(() => {});
+          event.waitUntil(revalidate);
+          return cachedResponse;
         }
-        return networkResponse;
-      });
-    })
+
+        return fetch(event.request).then((networkResponse) => {
+          if (networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            event.waitUntil(cache.put(event.request, clone).catch(() => {}));
+          }
+          return networkResponse;
+        });
+      })
+    )
   );
 });
