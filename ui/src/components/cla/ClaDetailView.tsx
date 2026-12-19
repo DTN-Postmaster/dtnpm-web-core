@@ -226,7 +226,7 @@ export function ClaDetailView({
   const handleToggleEnabled = async () => {
     if (!detail) return;
     const isDisabled = currentState === 'DISABLED';
-    const action = isDisabled ? 'resume' : 'disable';
+    const action = isDisabled ? 'enable' : 'disable';
     try {
       setSaving(true);
       const res = await fetch(`/api/v1/clas/${encodeURIComponent(claName)}/${action}`, {

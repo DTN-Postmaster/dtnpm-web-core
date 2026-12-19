@@ -143,7 +143,8 @@ export function MultiClaDashboard({
     if (isAbortableState(st) || st === 'MODEM_STARTING') {
       return 'abort';
     }
-    if (st === 'PAUSED_BY_USER' || st === 'DISABLED') return 'resume';
+    if (st === 'PAUSED_BY_USER') return 'resume';
+    if (st === 'DISABLED') return 'enable';
     if (st === 'ERROR') return modemManaged ? 'restart_modem' : 'open_window';
     return 'open_window';
   };
@@ -205,7 +206,8 @@ export function MultiClaDashboard({
     const isOpenWindowAction =
       cla.recommended_quick_action !== 'abort' &&
       cla.recommended_quick_action !== 'restart_modem' &&
-      cla.recommended_quick_action !== 'resume';
+      cla.recommended_quick_action !== 'resume' &&
+      cla.recommended_quick_action !== 'enable';
     const requiresPeerPrompt = !(
       cla.unidirectional || (cla.cla_type || '').toLowerCase() === 'hqfbp'
     );
@@ -240,6 +242,12 @@ export function MultiClaDashboard({
         });
       } else if (cla.recommended_quick_action === 'resume') {
         res = await fetch(`/api/v1/clas/${encodeURIComponent(cla.name)}/resume`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+      } else if (cla.recommended_quick_action === 'enable') {
+        res = await fetch(`/api/v1/clas/${encodeURIComponent(cla.name)}/enable`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: '{}',
@@ -362,7 +370,8 @@ export function MultiClaDashboard({
                 ? 'square'
                 : cla.recommended_quick_action === 'restart_modem'
                 ? 'refresh-cw'
-                : cla.recommended_quick_action === 'resume'
+                : cla.recommended_quick_action === 'resume' ||
+                    cla.recommended_quick_action === 'enable'
                 ? 'play'
                 : 'zap';
             const quickLabel =
@@ -372,6 +381,8 @@ export function MultiClaDashboard({
                 ? 'Restart'
                 : cla.recommended_quick_action === 'resume'
                 ? 'Resume'
+                : cla.recommended_quick_action === 'enable'
+                ? 'Enable'
                 : 'Open';
 
             return (

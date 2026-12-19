@@ -909,4 +909,57 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     });
     await expect(page).toHaveURL(/#\/station\/radio$/);
   });
+
+  test('DISABLED CLA quick action calls /enable and PAUSED_BY_USER calls /resume', async ({
+    page,
+  }) => {
+    const overview = {
+      ...mockOverview,
+      clas: [
+        {
+          ...mockOverview.clas[0],
+          name: 'tcpcl-dis',
+          cla_type: 'tcpclv4',
+          enabled: false,
+          state: 'DISABLED',
+          recommended_quick_action: 'enable',
+        },
+        {
+          ...mockOverview.clas[0],
+          name: 'tcpcl-paused',
+          cla_type: 'tcpclv4',
+          enabled: true,
+          state: 'PAUSED_BY_USER',
+          recommended_quick_action: 'resume',
+        },
+      ],
+    };
+
+    let enableCalled = false;
+    let resumeCalled = false;
+    await page.route('**/api/v1/clas', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(overview),
+      }),
+    );
+    await page.route('**/api/v1/clas/tcpcl-dis/enable', async (route) => {
+      enableCalled = true;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"IDLE_MANUAL"}' });
+    });
+    await page.route('**/api/v1/clas/tcpcl-paused/resume', async (route) => {
+      resumeCalled = true;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"state":"IDLE_MANUAL"}' });
+    });
+
+    await page.goto('/#/station/radio');
+    const disCard = page.locator('div.rounded-xl', { hasText: 'tcpcl-dis' }).first();
+    await disCard.getByRole('button', { name: /^Enable$/i }).click();
+    await expect.poll(() => enableCalled).toBe(true);
+
+    const pausedCard = page.locator('div.rounded-xl', { hasText: 'tcpcl-paused' }).first();
+    await pausedCard.getByRole('button', { name: /^Resume$/i }).click();
+    await expect.poll(() => resumeCalled).toBe(true);
+  });
 });

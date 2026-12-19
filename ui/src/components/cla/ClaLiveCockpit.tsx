@@ -413,24 +413,41 @@ export function ClaLiveCockpit({
             )}
 
             {canOpenContact && (
-              <button
-                type="button"
-                disabled={actionBusy}
-                onClick={() => setOpenWindowOpen(!openWindowOpen)}
-                class="w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-700 hover:bg-emerald-800 transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
-              >
-                <span class="inline-flex items-center gap-1.5"><Icon name="zap" size={13} /> Open Contact Now</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => setOpenWindowOpen(!openWindowOpen)}
+                  class="w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-700 hover:bg-emerald-800 transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                >
+                  <span class="inline-flex items-center gap-1.5"><Icon name="zap" size={13} /> Open Contact Now</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => callAction('pause')}
+                  class="w-full sm:w-auto min-h-12 px-4 py-2.5 rounded-xl font-semibold text-xs border border-amber-400 text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
+                >
+                  <span class="inline-flex items-center gap-1.5"><Icon name="pause" size={13} /> Pause</span>
+                </button>
+              </>
             )}
 
             {canResume && (
               <button
                 type="button"
                 disabled={actionBusy}
-                onClick={() => callAction('resume')}
+                onClick={() => callAction(state === 'DISABLED' ? 'enable' : 'resume')}
                 class="w-full sm:w-auto min-h-12 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-sky-700 hover:bg-sky-800 transition cursor-pointer"
               >
-                ▶ {state === 'ERROR' ? 'Retry Link' : 'Resume / Enable'}
+                <span class="inline-flex items-center gap-1.5">
+                  <Icon name="play" size={13} />{' '}
+                  {state === 'ERROR'
+                    ? 'Retry Link'
+                    : state === 'DISABLED'
+                    ? 'Enable CLA'
+                    : 'Resume'}
+                </span>
               </button>
             )}
 

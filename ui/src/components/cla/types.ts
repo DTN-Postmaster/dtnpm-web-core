@@ -128,7 +128,14 @@ export interface ClaSummaryItem {
   cat: CatTelemetrySnapshot;
   tnc: TncTelemetryDto;
   queue: ClaQueueSummaryDto;
-  recommended_quick_action: 'abort' | 'open_window' | 'restart_modem' | 'resume' | 'details' | string;
+  recommended_quick_action:
+    | 'abort'
+    | 'open_window'
+    | 'restart_modem'
+    | 'resume'
+    | 'enable'
+    | 'details'
+    | string;
   config: Record<string, any>;
 }
 
