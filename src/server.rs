@@ -134,7 +134,7 @@ pub fn create_router(ctx: ModuleContext, modules: Vec<Arc<dyn WebModule>>) -> Ro
         )
         .route(
             "/clas/{name}/enable",
-            post(routes::clas::resume_cla_handler),
+            post(routes::clas::enable_cla_handler),
         )
         .route(
             "/clas/{name}/disable",
@@ -145,9 +145,30 @@ pub fn create_router(ctx: ModuleContext, modules: Vec<Arc<dyn WebModule>>) -> Ro
             post(routes::clas::open_window_handler),
         )
         .route("/clas/{name}/abort", post(routes::clas::abort_cla_handler))
+        .route("/clas/{name}/pause", post(routes::clas::pause_cla_handler))
         .route(
             "/clas/{name}/resume",
             post(routes::clas::resume_cla_handler),
+        )
+        .route(
+            "/clas/{name}/peers",
+            get(routes::clas::list_cla_peers_handler),
+        )
+        .route(
+            "/clas/{name}/peers/{peer}/disable",
+            post(routes::clas::disable_peer_handler),
+        )
+        .route(
+            "/clas/{name}/peers/{peer}/enable",
+            post(routes::clas::enable_peer_handler),
+        )
+        .route(
+            "/clas/{name}/peers/{peer}/pause",
+            post(routes::clas::pause_peer_handler),
+        )
+        .route(
+            "/clas/{name}/peers/{peer}/resume",
+            post(routes::clas::resume_peer_handler),
         )
         .route(
             "/clas/{name}/restart-modem",

@@ -497,13 +497,21 @@ pub async fn abort_cla_handler(
     State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> Response {
-    match state.cla_manager.abort_cla(&name).await {
+    pause_cla_handler(State(state), Path(name)).await
+}
+
+/// Handler for `POST /api/v1/clas/{name}/pause` (runtime-only `PAUSED_BY_USER`).
+pub async fn pause_cla_handler(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Response {
+    match state.cla_manager.pause_cla(&name).await {
         Ok(()) => {
             state.service_tracker.broadcast_cla_state(
                 name.clone(),
                 "cla",
                 "PAUSED_BY_USER",
-                Some("manual_abort_cron_suspended".to_string()),
+                Some("manual_pause_cron_suspended".to_string()),
             );
             (
                 StatusCode::OK,
@@ -515,12 +523,36 @@ pub async fn abort_cla_handler(
     }
 }
 
-/// Handler for `POST /api/v1/clas/{name}/resume` (also used for `/enable`).
+/// Handler for `POST /api/v1/clas/{name}/resume` (runtime-only resume from `PAUSED_BY_USER`).
 pub async fn resume_cla_handler(
     State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> Response {
     match state.cla_manager.resume_cla(&name).await {
+        Ok(next_state) => {
+            let state_str = serde_json::to_value(next_state)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_else(|| format!("{next_state:?}").to_uppercase());
+            state
+                .service_tracker
+                .broadcast_cla_state(name.clone(), "cla", state_str, None);
+            (
+                StatusCode::OK,
+                Json(json!({ "state": next_state, "name": name })),
+            )
+                .into_response()
+        }
+        Err(e) => (map_cla_error_status(&e), Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/// Handler for `POST /api/v1/clas/{name}/enable` (persisted enable).
+pub async fn enable_cla_handler(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Response {
+    match state.cla_manager.enable_cla(&name).await {
         Ok(next_state) => {
             let state_str = serde_json::to_value(next_state)
                 .ok()
@@ -609,6 +641,77 @@ pub async fn raw_command_handler(
         Ok(()) => (
             StatusCode::OK,
             Json(json!({ "status": "sent", "name": name })),
+        )
+            .into_response(),
+        Err(e) => (map_cla_error_status(&e), Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/// Handler for `GET /api/v1/clas/{name}/peers`.
+pub async fn list_cla_peers_handler(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Response {
+    match state.cla_manager.list_cla_peers(&name).await {
+        Ok(peers) => (StatusCode::OK, Json(json!({ "cla": name, "peers": peers }))).into_response(),
+        Err(e) => (map_cla_error_status(&e), Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/// Handler for `POST /api/v1/clas/{name}/peers/{peer}/disable`.
+pub async fn disable_peer_handler(
+    State(state): State<AppState>,
+    Path((name, peer)): Path<(String, String)>,
+) -> Response {
+    match state.cla_manager.disable_peer(&name, &peer).await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({ "status": "DISABLED", "cla": name, "peer": peer })),
+        )
+            .into_response(),
+        Err(e) => (map_cla_error_status(&e), Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/// Handler for `POST /api/v1/clas/{name}/peers/{peer}/enable`.
+pub async fn enable_peer_handler(
+    State(state): State<AppState>,
+    Path((name, peer)): Path<(String, String)>,
+) -> Response {
+    match state.cla_manager.enable_peer(&name, &peer).await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({ "status": "ENABLED", "cla": name, "peer": peer })),
+        )
+            .into_response(),
+        Err(e) => (map_cla_error_status(&e), Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/// Handler for `POST /api/v1/clas/{name}/peers/{peer}/pause`.
+pub async fn pause_peer_handler(
+    State(state): State<AppState>,
+    Path((name, peer)): Path<(String, String)>,
+) -> Response {
+    match state.cla_manager.pause_peer(&name, &peer).await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({ "status": "PAUSED_BY_USER", "cla": name, "peer": peer })),
+        )
+            .into_response(),
+        Err(e) => (map_cla_error_status(&e), Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/// Handler for `POST /api/v1/clas/{name}/peers/{peer}/resume`.
+pub async fn resume_peer_handler(
+    State(state): State<AppState>,
+    Path((name, peer)): Path<(String, String)>,
+) -> Response {
+    match state.cla_manager.resume_peer(&name, &peer).await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({ "status": "RESUMED", "cla": name, "peer": peer })),
         )
             .into_response(),
         Err(e) => (map_cla_error_status(&e), Json(json!({ "error": e }))).into_response(),

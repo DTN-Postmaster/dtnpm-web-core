@@ -15,6 +15,7 @@ fn sample_mercury_cfg(name: &str) -> ClaConfig {
         cla_type: ClaType::MercuryArq(MercuryArqHamConfig::default()),
         policy: None,
         schedule: None,
+        max_retries: None,
         aliases: vec!["40M".to_string()],
         modem_process: None,
         cat_control: None,
@@ -171,15 +172,15 @@ async fn test_cla_crud_dry_run_and_soft_session_lock() {
     let (status, _) = read_json(server.oneshot(put_alias_req).await).await;
     assert_eq!(status, StatusCode::OK);
 
-    // 5. Abort -> PAUSED_BY_USER, then Resume -> IDLE_MANUAL
-    let (status, abort_json) = read_json(
+    // 5. Pause -> PAUSED_BY_USER, then Resume -> IDLE_MANUAL
+    let (status, pause_json) = read_json(
         server
-            .post_json("/api/v1/clas/mercury-a/abort", json!({}))
+            .post_json("/api/v1/clas/mercury-a/pause", json!({}))
             .await,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(abort_json["status"], "PAUSED_BY_USER");
+    assert_eq!(pause_json["status"], "PAUSED_BY_USER");
 
     let (status, resume_json) = read_json(
         server
@@ -189,6 +190,33 @@ async fn test_cla_crud_dry_run_and_soft_session_lock() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resume_json["state"], "IDLE_MANUAL");
+
+    // 5b. Disable -> DISABLED, Resume on disabled CLA fails, Enable -> IDLE_MANUAL
+    let (status, dis_json) = read_json(
+        server
+            .post_json("/api/v1/clas/mercury-a/disable", json!({}))
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(dis_json["status"], "DISABLED");
+
+    let (status, _) = read_json(
+        server
+            .post_json("/api/v1/clas/mercury-a/resume", json!({}))
+            .await,
+    )
+    .await;
+    assert!(status.is_client_error());
+
+    let (status, en_json) = read_json(
+        server
+            .post_json("/api/v1/clas/mercury-a/enable", json!({}))
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(en_json["state"], "IDLE_MANUAL");
 
     // 6. Delete CLA
     let del_req = Request::builder()
@@ -241,6 +269,7 @@ async fn test_open_window_duration_bounds_and_process_policy_on_update() {
         args: vec!["-c".to_string(), "/etc/dtnpm/modem.ini".to_string()],
         working_dir: None,
         auto_restart: false,
+        max_retries: None,
     };
     cla_cfg.modem_process = Some(local_modem.clone());
     server
