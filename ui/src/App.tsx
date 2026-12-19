@@ -717,6 +717,7 @@ export function App() {
             peerSuggestions={peerSuggestions}
             lastReceivedChatMessage={lastChatMessage}
             onUnreadTotalChange={setUnreadChatTotal}
+            sseStatus={sseStatus}
           />
         ) : activeTab === 'files' ? (
           <FilesView

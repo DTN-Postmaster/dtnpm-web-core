@@ -130,6 +130,14 @@ test.describe('BPSec Security & Authentication (RFC 9103 / RFC 9172)', () => {
     const policySelect = page.locator('select').filter({ hasText: 'Warn' });
     await expect(policySelect).toBeVisible();
 
+    // Verify fail-closed Strict copy (Valid-only; drops Invalid, MissingKey, and Unsigned)
+    await expect(
+      page.locator('text=Strict requires a valid signature (dropping Invalid, MissingKey, and Unsigned bundles)')
+    ).toBeVisible();
+    await expect(policySelect.locator('option[value="strict"]')).toContainText(
+      /Require Valid.*Invalid.*MissingKey.*Unsigned/
+    );
+
     // Change to strict policy
     await policySelect.selectOption('strict');
     await expect(page.locator('text=updated to "STRICT"')).toBeVisible();

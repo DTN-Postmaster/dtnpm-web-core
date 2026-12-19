@@ -725,4 +725,72 @@ test.describe('Interactive Chat Service & Messenger', () => {
       noExpiryBubble.locator('[role="img"][aria-label*="retained under station storage quota"]')
     ).toHaveCount(0);
   });
+
+  test('disables 4s periodic polling while SSE is connected and enables fallback polling on disconnect', async ({ page }) => {
+    await page.addInitScript(() => {
+      class MockEventSource {
+        static OPEN = 1;
+        static CLOSED = 2;
+        readyState = 1;
+        onopen: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
+        constructor() {
+          (window as any).__latestMockEs = this;
+          Promise.resolve().then(() => {
+            if (this.readyState === 1) {
+              this.onopen?.();
+            }
+          });
+        }
+        addEventListener(type: string, fn: (e: MessageEvent) => void) {
+          this.listeners[type] = this.listeners[type] || [];
+          this.listeners[type].push(fn);
+        }
+        close() {
+          this.readyState = 2;
+        }
+      }
+      (window as any).EventSource = MockEventSource;
+    });
+
+    await page.clock.install();
+
+    let messageGetCount = 0;
+    await page.route(/\/api\/chat\/v1\/messages\?peer=.*/, async (route) => {
+      messageGetCount += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockF4jxqMessages),
+      });
+    });
+
+    await page.goto('/');
+    await page.locator('header nav button', { hasText: 'Chat' }).click();
+    await expect(page.locator('section').locator('text=Hello F4JXQ de STATA on VHF packet')).toBeVisible();
+
+    const countAfterInitialLoad = messageGetCount;
+    expect(countAfterInitialLoad).toBeGreaterThanOrEqual(1);
+
+    // While SSE is connected, advancing 10s must NOT trigger 4s periodic polling
+    await page.clock.runFor(10_000);
+    expect(messageGetCount).toBe(countAfterInitialLoad);
+
+    // Simulate SSE disconnect -> ChatView receives sseStatus="disconnected" and starts fallback poll
+    await page.evaluate(() => {
+      const es = (window as any).__latestMockEs;
+      if (es) {
+        es.readyState = 0;
+        es.onerror?.();
+      }
+    });
+
+    const fallbackPollResp = page.waitForResponse(
+      (res) => res.url().includes('/api/chat/v1/messages') && res.request().method() === 'GET'
+    );
+    await page.clock.runFor(4_100);
+    await fallbackPollResp;
+    expect(messageGetCount).toBeGreaterThan(countAfterInitialLoad);
+  });
 });

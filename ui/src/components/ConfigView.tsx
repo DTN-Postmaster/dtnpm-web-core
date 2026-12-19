@@ -1032,7 +1032,7 @@ export function ConfigView({
               Ingress Verification Policy
             </label>
             <p class="text-[11px] text-slate-500 dark:text-slate-400">
-              Controls whether incoming bundles are accepted or rejected when tampered with or carrying an invalid signature.
+              Controls how incoming bundles are verified: Warn accepts all bundles with trust badges, Strict requires a valid signature (dropping Invalid, MissingKey, and Unsigned bundles), and Ignore skips verification.
             </p>
           </div>
           <div>
@@ -1043,7 +1043,7 @@ export function ConfigView({
               class="w-full text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <option value="warn">Warn — Recommended</option>
-              <option value="strict">Strict (Reject invalid signatures)</option>
+              <option value="strict">Strict (Require Valid — drop Invalid, MissingKey, Unsigned)</option>
               <option value="ignore">Ignore verification</option>
             </select>
           </div>
@@ -1271,7 +1271,7 @@ export function ConfigView({
 
             {keys.filter((k) => k.direction === 'inbound').length === 0 ? (
               <p class="text-xs text-slate-400 italic bg-slate-50 dark:bg-slate-900/30 p-3 rounded-lg">
-                No inbound keys configured. Received bundles will show "Unsigned" or "Missing Key".
+                No inbound keys configured. Received bundles will show "Unsigned" or "Missing Key" (or be dropped under Strict policy).
               </p>
             ) : (
               <div class="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-xl">
