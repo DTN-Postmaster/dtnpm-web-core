@@ -15,6 +15,7 @@ use tracing::{info, warn};
 use crate::context::ModuleContext;
 use crate::module::{ModuleDescriptor, WebModule};
 use crate::routes;
+use dtnpm_core::config::{AuthConfig, AuthMode};
 
 /// Backwards-compatible alias for handler state type.
 pub type AppState = ModuleContext;
@@ -293,12 +294,31 @@ fn load_tls_acceptor(
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(tls_config)))
 }
 
+/// Enforces fail-closed loopback protection for unauthenticated WebUI bindings.
+fn validate_web_auth_exposure(auth: &AuthConfig, listen_addr: SocketAddr) -> anyhow::Result<()> {
+    if auth.mode == AuthMode::None && !listen_addr.ip().is_loopback() {
+        if !auth.allow_unauthenticated_non_loopback {
+            return Err(anyhow::anyhow!(
+                "Refusing to start WebUI on non-loopback address {listen_addr} with [auth].mode = \"none\". \
+                 Enable [auth].mode = \"local\" or \"proxy\", bind a loopback address (e.g. 127.0.0.1:8088 or [::1]:8088), \
+                 or explicitly set [auth].allow-unauthenticated-non-loopback = true to opt in."
+            ));
+        }
+        warn!(
+            listen_addr = %listen_addr,
+            "Starting WebUI on non-loopback address with [auth].mode = \"none\" because [auth].allow-unauthenticated-non-loopback = true"
+        );
+    }
+    Ok(())
+}
+
 /// Spawns the Axum web server (HTTP or HTTPS depending on `[tls]`) in the background.
 pub async fn start_web_server(
     ctx: ModuleContext,
     modules: Vec<Arc<dyn WebModule>>,
     listen_addr: SocketAddr,
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+    validate_web_auth_exposure(&ctx.config.auth, listen_addr)?;
     let tls_cfg = ctx.config.tls.clone();
     let app = create_router(ctx, modules);
     let listener = tokio::net::TcpListener::bind(listen_addr).await?;
@@ -460,5 +480,99 @@ mod tests {
                 .unwrap(),
             "http://localhost:5173"
         );
+    }
+
+    #[test]
+    fn test_validate_web_auth_exposure_loopback_and_ipv6_rules() {
+        let mut auth = AuthConfig::default();
+        assert!(validate_web_auth_exposure(&auth, "127.0.0.1:8088".parse().unwrap()).is_ok());
+        assert!(validate_web_auth_exposure(&auth, "[::1]:8088".parse().unwrap()).is_ok());
+        assert!(validate_web_auth_exposure(&auth, "0.0.0.0:8088".parse().unwrap()).is_err());
+        assert!(validate_web_auth_exposure(&auth, "[::]:8088".parse().unwrap()).is_err());
+        assert!(validate_web_auth_exposure(&auth, "192.0.2.10:8088".parse().unwrap()).is_err());
+
+        auth.allow_unauthenticated_non_loopback = true;
+        assert!(validate_web_auth_exposure(&auth, "0.0.0.0:8088".parse().unwrap()).is_ok());
+        assert!(validate_web_auth_exposure(&auth, "[::]:8088".parse().unwrap()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_start_web_server_non_loopback_auth_guard() {
+        // 1. AuthMode::None on 0.0.0.0:0 without opt-in -> rejected
+        let mut cfg_reject = dtnpm_core::config::HamConfig::default();
+        cfg_reject.storage.in_memory = true;
+        cfg_reject.auth.mode = AuthMode::None;
+        cfg_reject.auth.allow_unauthenticated_non_loopback = false;
+        let srv_reject = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg_reject)
+            .build()
+            .await
+            .unwrap();
+        let err = start_web_server(srv_reject.ctx, Vec::new(), "0.0.0.0:0".parse().unwrap())
+            .await
+            .expect_err("AuthMode::None on 0.0.0.0 must be rejected without explicit opt-in");
+        let msg = err.to_string();
+        assert!(msg.contains("non-loopback"), "unexpected error: {msg}");
+        assert!(
+            msg.contains("allow-unauthenticated-non-loopback"),
+            "unexpected error: {msg}"
+        );
+
+        // 2. AuthMode::None on 0.0.0.0:0 WITH explicit opt-in -> allowed
+        let mut cfg_opt_in = dtnpm_core::config::HamConfig::default();
+        cfg_opt_in.storage.in_memory = true;
+        cfg_opt_in.auth.mode = AuthMode::None;
+        cfg_opt_in.auth.allow_unauthenticated_non_loopback = true;
+        let srv_opt_in = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg_opt_in)
+            .build()
+            .await
+            .unwrap();
+        let handle = start_web_server(srv_opt_in.ctx, Vec::new(), "0.0.0.0:0".parse().unwrap())
+            .await
+            .expect("explicit opt-in must allow AuthMode::None on 0.0.0.0:0");
+        handle.abort();
+
+        // 3. AuthMode::None on 127.0.0.1:0 -> allowed without opt-in
+        let mut cfg_loopback = dtnpm_core::config::HamConfig::default();
+        cfg_loopback.storage.in_memory = true;
+        cfg_loopback.auth.mode = AuthMode::None;
+        let srv_loopback = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg_loopback)
+            .build()
+            .await
+            .unwrap();
+        let handle = start_web_server(srv_loopback.ctx, Vec::new(), "127.0.0.1:0".parse().unwrap())
+            .await
+            .expect("AuthMode::None on 127.0.0.1:0 must be allowed");
+        handle.abort();
+
+        // 4. AuthMode::Local on 0.0.0.0:0 -> allowed without opt-in
+        let mut cfg_local = dtnpm_core::config::HamConfig::default();
+        cfg_local.storage.in_memory = true;
+        cfg_local.auth.mode = AuthMode::Local;
+        let srv_local = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg_local)
+            .build()
+            .await
+            .unwrap();
+        let handle = start_web_server(srv_local.ctx, Vec::new(), "0.0.0.0:0".parse().unwrap())
+            .await
+            .expect("AuthMode::Local on 0.0.0.0:0 must be allowed");
+        handle.abort();
+
+        // 5. AuthMode::Proxy on 0.0.0.0:0 -> allowed without opt-in
+        let mut cfg_proxy = dtnpm_core::config::HamConfig::default();
+        cfg_proxy.storage.in_memory = true;
+        cfg_proxy.auth.mode = AuthMode::Proxy;
+        let srv_proxy = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg_proxy)
+            .build()
+            .await
+            .unwrap();
+        let handle = start_web_server(srv_proxy.ctx, Vec::new(), "0.0.0.0:0".parse().unwrap())
+            .await
+            .expect("AuthMode::Proxy on 0.0.0.0:0 must be allowed");
+        handle.abort();
     }
 }
