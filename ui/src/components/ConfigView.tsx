@@ -151,7 +151,7 @@ export function ConfigView({
     { id: 'security', label: 'BPSec Security', icon: 'shield' },
     { id: 'bundles', label: 'Storage & Bundles', icon: 'package' },
     { id: 'logs', label: 'Logs & Diagnostics', icon: 'terminal' },
-    { id: 'advanced', label: 'JSON Config', icon: 'settings' },
+    { id: 'advanced', label: 'TOML Config', icon: 'settings' },
   ];
   const SUB_TABS = enabledModules
     ? allSubTabs.filter((t) => !t.moduleId || enabledModules.includes(t.moduleId))
@@ -179,6 +179,71 @@ export function ConfigView({
 
   // Peer Connection Statuses state
   const [peerStatuses, setPeerStatuses] = useState<Record<string, PeerStatusInfo>>({});
+
+  // TOML Configuration viewer state
+  const [tomlConfig, setTomlConfig] = useState<string>('');
+  const [tomlLoading, setTomlLoading] = useState(false);
+  const [tomlError, setTomlError] = useState<string | null>(null);
+  const [tomlCopyState, setTomlCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const tomlAbortRef = useRef<AbortController | null>(null);
+
+  const fetchTomlConfig = async () => {
+    tomlAbortRef.current?.abort();
+    const controller = new AbortController();
+    tomlAbortRef.current = controller;
+
+    try {
+      setTomlLoading(true);
+      setTomlError(null);
+      const res = await fetch('/api/v1/config?format=toml', { signal: controller.signal });
+      if (res.ok) {
+        const text = await res.text();
+        if (tomlAbortRef.current === controller) {
+          setTomlConfig(text);
+        }
+      } else {
+        const err = await res.json().catch(() => ({}));
+        if (tomlAbortRef.current === controller) {
+          setTomlError(err.error || `Failed to load TOML configuration (HTTP ${res.status})`);
+        }
+      }
+    } catch (e: unknown) {
+      if (e instanceof DOMException && e.name === 'AbortError') {
+        return;
+      }
+      if (tomlAbortRef.current === controller) {
+        setTomlError(e instanceof Error ? e.message : 'Network error loading TOML configuration');
+      }
+    } finally {
+      if (tomlAbortRef.current === controller) {
+        setTomlLoading(false);
+      }
+    }
+  };
+
+  const handleCopyToml = async () => {
+    if (!tomlConfig || typeof navigator === 'undefined' || !navigator.clipboard) {
+      setTomlCopyState('error');
+      scheduleTimeout(() => setTomlCopyState('idle'), 2000);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(tomlConfig);
+      setTomlCopyState('copied');
+    } catch {
+      setTomlCopyState('error');
+    }
+    scheduleTimeout(() => setTomlCopyState('idle'), 2000);
+  };
+
+  useEffect(() => {
+    if (currentSubTab === 'advanced') {
+      fetchTomlConfig();
+    }
+    return () => {
+      tomlAbortRef.current?.abort();
+    };
+  }, [currentSubTab, config]);
 
   // BPSec Security & Keystore state
   const [securityPolicy, setSecurityPolicy] = useState<VerifyPolicy>('warn');
@@ -562,6 +627,7 @@ export function ConfigView({
         </div>
         <div class="flex items-center space-x-2">
           <button
+            type="button"
             onClick={() => {
               if (currentSubTab === 'advanced') {
                 handleSubTabSelect('radio');
@@ -571,9 +637,10 @@ export function ConfigView({
             }}
             class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer"
           >
-            {currentSubTab === 'advanced' ? 'Hide JSON' : 'View JSON'}
+            {currentSubTab === 'advanced' ? 'Hide TOML' : 'View TOML'}
           </button>
           <button
+            type="button"
             onClick={() => {
               onRefresh();
               fetchRoutes();
@@ -1334,30 +1401,59 @@ export function ConfigView({
         <LogsView incomingLog={incomingLog || null} sseStatus={sseStatus || 'disconnected'} />
       )}
 
-      {/* SUB-TAB 7: ADVANCED JSON CONFIGURATION */}
+      {/* SUB-TAB 7: ADVANCED TOML CONFIGURATION */}
       {currentSubTab === 'advanced' && (
         <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 space-y-4">
           <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-700">
             <div class="flex items-center space-x-2">
               <Icon name="settings" size={18} className="text-slate-500 dark:text-slate-400" />
               <h3 class="text-base font-bold text-slate-900 dark:text-white">
-                Station JSON Configuration
+                Station TOML Configuration
               </h3>
             </div>
             <button
-              onClick={() => {
-                if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                  navigator.clipboard.writeText(JSON.stringify(config, null, 2));
-                }
-              }}
-              class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/80 transition cursor-pointer"
+              type="button"
+              onClick={handleCopyToml}
+              disabled={!tomlConfig || tomlLoading}
+              class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/80 transition cursor-pointer disabled:opacity-50"
             >
-              <span class="inline-flex items-center gap-1"><Icon name="copy" size={13} /> Copy JSON</span>
+              <span class="inline-flex items-center gap-1">
+                <Icon name={tomlCopyState === 'copied' ? 'check' : 'copy'} size={13} />
+                {tomlCopyState === 'copied'
+                  ? 'Copied!'
+                  : tomlCopyState === 'error'
+                  ? 'Copy failed'
+                  : 'Copy TOML'}
+              </span>
             </button>
           </div>
-          <div class="bg-slate-900 text-slate-100 p-4 rounded-xl overflow-x-auto text-xs font-mono border border-slate-700 shadow-inner">
-            <pre>{JSON.stringify(config, null, 2)}</pre>
-          </div>
+          {tomlError ? (
+            <div
+              role="alert"
+              class="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl p-4 text-sm text-red-800 dark:text-red-200 flex items-center justify-between gap-4"
+            >
+              <span>{tomlError}</span>
+              <button
+                type="button"
+                onClick={fetchTomlConfig}
+                class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-600 hover:bg-red-700 text-white transition cursor-pointer shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          ) : tomlLoading && !tomlConfig ? (
+            <div
+              role="status"
+              aria-label="Loading TOML configuration"
+              class="flex items-center justify-center p-8"
+            >
+              <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600"></div>
+            </div>
+          ) : (
+            <div class="bg-slate-900 text-slate-100 p-4 rounded-xl overflow-x-auto text-xs font-mono border border-slate-700 shadow-inner">
+              <pre>{tomlConfig}</pre>
+            </div>
+          )}
         </div>
       )}
     </div>

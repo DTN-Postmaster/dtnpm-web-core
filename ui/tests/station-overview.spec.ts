@@ -44,15 +44,43 @@ const mockStationConfig = {
   ],
 };
 
+const mockStationTomlConfig = `status = "running"
+version = "0.1.0"
+callsign = "F4JXQ"
+node_id = "dtn://f4jxq/"
+admin_endpoints = ["dtn://f4jxq/~admin"]
+
+[storage]
+in_memory = false
+sqlite_path = "/var/lib/dtnpm/bundles.db"
+
+[grpc]
+enabled = true
+address = "127.0.0.1:50051"
+
+[web]
+address = "0.0.0.0:8080"
+static_dir = "./web/dist"
+`;
+
 test.describe('Station Overview & Identity', () => {
   test.beforeEach(async ({ page }) => {
     // Mock the station config endpoint before navigating
-    await page.route('**/api/v1/config', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(mockStationConfig),
-      });
+    await page.route('**/api/v1/config*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get('format') === 'toml') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/toml; charset=utf-8',
+          body: mockStationTomlConfig,
+        });
+      } else {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(mockStationConfig),
+        });
+      }
     });
 
     // Mock active services endpoint
@@ -226,23 +254,62 @@ test.describe('Station Overview & Identity', () => {
     await expect(page.getByText('2026-11-04T14:00:00+01:00')).toBeVisible();
   });
 
-  test('toggles raw JSON configuration viewer', async ({ page }) => {
-    const toggleBtn = page.getByRole('button', { name: 'View JSON' });
+  test('toggles raw TOML configuration viewer', async ({ page }) => {
+    const toggleBtn = page.getByRole('button', { name: 'View TOML' });
     await expect(toggleBtn).toBeVisible();
 
-    // Initially raw JSON pre block is not displayed
+    // Initially raw TOML pre block is not displayed
     await expect(page.locator('pre')).not.toBeVisible();
 
-    // Click to open raw JSON
+    // Click to open raw TOML
     await toggleBtn.click();
-    await expect(page.getByRole('button', { name: 'Hide JSON' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hide TOML' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy TOML' })).toBeEnabled();
     await expect(page.locator('pre')).toBeVisible();
-    await expect(page.locator('pre')).toContainText('"callsign": "F4JXQ"');
+    await expect(page.locator('pre')).toContainText('callsign = "F4JXQ"');
 
     // Click again to hide
-    await page.getByRole('button', { name: 'Hide JSON' }).click();
+    await page.getByRole('button', { name: 'Hide TOML' }).click();
     await expect(page.locator('pre')).not.toBeVisible();
-    await expect(page.getByRole('button', { name: 'View JSON' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'View TOML' })).toBeVisible();
+  });
+
+  test('displays error alert and retries when TOML config fetch fails', async ({ page }) => {
+    let failToml = true;
+    await page.route('**/api/v1/config*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get('format') === 'toml') {
+        if (failToml) {
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'TOML render failed' }),
+          });
+        } else {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/toml; charset=utf-8',
+            body: mockStationTomlConfig,
+          });
+        }
+      } else {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(mockStationConfig),
+        });
+      }
+    });
+
+    await page.getByRole('button', { name: 'View TOML' }).click();
+    const alertBox = page.getByRole('alert');
+    await expect(alertBox).toBeVisible();
+    await expect(alertBox).toContainText('TOML render failed');
+
+    failToml = false;
+    await alertBox.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.locator('pre')).toBeVisible();
+    await expect(page.locator('pre')).toContainText('callsign = "F4JXQ"');
   });
 
   test('toggles dark and light mode theme', async ({ page }) => {
@@ -391,7 +458,7 @@ test.describe('Station Overview & Identity', () => {
     await expect(subButtons.nth(4)).toContainText('BPSec Security');
     await expect(subButtons.nth(5)).toContainText('Storage & Bundles');
     await expect(subButtons.nth(6)).toContainText('Logs & Diagnostics');
-    await expect(subButtons.nth(7)).toContainText('JSON Config');
+    await expect(subButtons.nth(7)).toContainText('TOML Config');
 
     // 1. Links & Radio (default)
     await expect(page.getByText('Radio Identity')).toBeVisible();
@@ -422,9 +489,9 @@ test.describe('Station Overview & Identity', () => {
     await subNav.getByRole('button', { name: /Logs & Diagnostics/i }).click();
     await expect(page.getByRole('heading', { name: /System Log Console/i })).toBeVisible();
 
-    // 8. JSON Config
-    await subNav.getByRole('button', { name: /JSON Config/i }).click();
-    await expect(page.getByRole('heading', { name: 'Station JSON Configuration' })).toBeVisible();
+    // 8. TOML Config
+    await subNav.getByRole('button', { name: /TOML Config/i }).click();
+    await expect(page.getByRole('heading', { name: 'Station TOML Configuration' })).toBeVisible();
     await expect(page.locator('pre')).toBeVisible();
   });
 

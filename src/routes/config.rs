@@ -1,15 +1,26 @@
 //! Config endpoint handler.
 
 use axum::Json;
-use axum::extract::State;
-use axum::http::StatusCode;
+use axum::extract::{Query, State};
+use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::ModuleContext as AppState;
 
+/// Query parameters for `GET /api/v1/config`.
+#[derive(Debug, Default, Deserialize)]
+pub struct ConfigQuery {
+    /// Output format: `"json"` (default) or `"toml"`.
+    pub format: Option<String>,
+}
+
 /// Handles `GET /api/v1/config`.
-pub async fn get_config(State(state): State<AppState>) -> impl IntoResponse {
+pub async fn get_config(
+    State(state): State<AppState>,
+    Query(query): Query<ConfigQuery>,
+) -> impl IntoResponse {
     let config = &state.config;
     let live_clas = state.cla_manager.current_clas_config().await;
     let clas = if state.cla_manager.is_initialized() {
@@ -47,5 +58,33 @@ pub async fn get_config(State(state): State<AppState>) -> impl IntoResponse {
         "routes": config.routes,
     });
 
-    (StatusCode::OK, Json(response))
+    match query
+        .format
+        .as_deref()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        None | Some("json") => (StatusCode::OK, Json(response)).into_response(),
+        Some("toml") => match dtnpm_core::HamConfig::json_value_to_toml_string(&response) {
+            Ok(toml_str) => (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/toml; charset=utf-8")],
+                toml_str,
+            )
+                .into_response(),
+            Err(e) => {
+                tracing::error!("Failed to serialize configuration as TOML: {e}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "Failed to serialize configuration as TOML" })),
+                )
+                    .into_response()
+            }
+        },
+        Some(_) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Unsupported config format; expected 'json' or 'toml'" })),
+        )
+            .into_response(),
+    }
 }
