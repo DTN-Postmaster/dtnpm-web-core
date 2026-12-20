@@ -1072,6 +1072,27 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
   test('LTP Engine ID is derived from station node_id on new CLA and from peer EID when adding peers', async ({
     page,
   }) => {
+    await page.route('**/api/v1/clas/ltp-esp-a', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: mockOverview.clas[0],
+          inherited_callsign: 'STATA',
+          capabilities: {
+            has_managed_modem: false,
+            has_cat_rigctld: false,
+            supports_kiss_set_hardware: false,
+            supports_raw_command: false,
+            is_unidirectional: false,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      }),
+    );
+
     // 1. New CLA: switching Protocol Engine to ltp pre-fills Local Engine ID from baseConfig.node_id ('dtn://stata.ampr.org/')
     await page.goto('/#/station/radio/new');
     const engineSelect = page.locator('label', { hasText: 'Protocol Engine' }).locator('..').locator('select');
