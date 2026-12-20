@@ -2,6 +2,7 @@ import { h } from 'preact';
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { Icon } from '../Icon';
 import { ScheduleConfigEditor, ScheduleValue } from './ScheduleConfigEditor';
+import { deriveLtpEngineIdFromEid } from './ltpEngineId';
 
 interface ClaPeersScheduleTabProps {
   draft: Record<string, any>;
@@ -27,11 +28,16 @@ export function ClaPeersScheduleTab({
       : {};
   const [callingPeer, setCallingPeer] = useState<string | null>(null);
   const nextRowIdRef = useRef(1);
+  const autoEngineIdRowsRef = useRef<Set<string>>(new Set());
   const peerRowIdsRef = useRef<string[]>([]);
   while (peerRowIdsRef.current.length < peers.length) {
     peerRowIdsRef.current.push(`peer-${nextRowIdRef.current++}`);
   }
   if (peerRowIdsRef.current.length > peers.length) {
+    const removed = peerRowIdsRef.current.slice(peers.length);
+    for (const key of removed) {
+      autoEngineIdRowsRef.current.delete(key);
+    }
     peerRowIdsRef.current = peerRowIdsRef.current.slice(0, peers.length);
   }
   const lastEmittedPeersRef = useRef<string>('');
@@ -102,7 +108,7 @@ export function ClaPeersScheduleTab({
       updatePeers([...peers, '44.27.131.233:4556']);
     } else if (claType === 'ltp') {
       peerRowIdsRef.current.push(`peer-${nextRowIdRef.current++}`);
-      updatePeers([...peers, { 'engine-id': 2, 'node-id': 'dtn://statb/' }]);
+      updatePeers([...peers, { 'node-id': '' }]);
     } else {
       peerRowIdsRef.current.push(`peer-${nextRowIdRef.current++}`);
       updatePeers([...peers, { callsign: 'STATB', 'node-id': null, schedule: null }]);
@@ -110,7 +116,10 @@ export function ClaPeersScheduleTab({
   };
 
   const handleRemovePeer = (idx: number) => {
-    peerRowIdsRef.current.splice(idx, 1);
+    const [removedKey] = peerRowIdsRef.current.splice(idx, 1);
+    if (removedKey) {
+      autoEngineIdRowsRef.current.delete(removedKey);
+    }
     updatePeers(peers.filter((_, i) => i !== idx));
   };
 
@@ -276,14 +285,24 @@ export function ClaPeersScheduleTab({
                         <span>Remote Engine ID</span>
                         <input
                           type="number"
+                          min={0}
+                          step={1}
                           disabled={!canManageAdmin}
-                          value={peer['engine-id'] ?? 2}
+                          value={peer['engine-id'] ?? ''}
+                          placeholder="Auto from EID"
                           onInput={(e) => {
+                            autoEngineIdRowsRef.current.delete(rowKey);
                             const raw = (e.target as HTMLInputElement).value.trim();
-                            if (!raw) return;
+                            const next = [...peers];
+                            if (!raw) {
+                              const updated = { ...peer };
+                              delete updated['engine-id'];
+                              next[idx] = updated;
+                              updatePeers(next);
+                              return;
+                            }
                             const n = Number(raw);
-                            if (Number.isFinite(n)) {
-                              const next = [...peers];
+                            if (Number.isSafeInteger(n) && n >= 0) {
                               next[idx] = { ...peer, 'engine-id': n };
                               updatePeers(next);
                             }
@@ -300,11 +319,28 @@ export function ClaPeersScheduleTab({
                           disabled={!canManageAdmin}
                           value={peer['node-id'] || ''}
                           onInput={(e) => {
-                            const next = [...peers];
-                            next[idx] = {
+                            const newNodeId = (e.target as HTMLInputElement).value;
+                            const updated: Record<string, any> = {
                               ...peer,
-                              'node-id': (e.target as HTMLInputElement).value,
+                              'node-id': newNodeId,
                             };
+                            const isEmpty =
+                              peer['engine-id'] === undefined ||
+                              peer['engine-id'] === null ||
+                              peer['engine-id'] === '';
+                            const isAuto = autoEngineIdRowsRef.current.has(rowKey);
+                            if (isEmpty || isAuto) {
+                              const derived = deriveLtpEngineIdFromEid(newNodeId);
+                              if (derived !== null) {
+                                updated['engine-id'] = derived;
+                                autoEngineIdRowsRef.current.add(rowKey);
+                              } else if (isAuto) {
+                                delete updated['engine-id'];
+                                autoEngineIdRowsRef.current.delete(rowKey);
+                              }
+                            }
+                            const next = [...peers];
+                            next[idx] = updated;
                             updatePeers(next);
                           }}
                           placeholder="dtn://statb.ampr.org/"

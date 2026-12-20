@@ -20,6 +20,7 @@ export type ClaDetailTab = 'live' | 'config' | 'peers';
 interface ClaDetailViewProps {
   claName: string;
   isNew?: boolean;
+  stationNodeId?: string | null;
   activeTab: ClaDetailTab;
   onTabChange: (tab: ClaDetailTab) => void;
   onBack: () => void;
@@ -37,6 +38,7 @@ interface ClaDetailViewProps {
 export function ClaDetailView({
   claName,
   isNew = false,
+  stationNodeId = null,
   activeTab,
   onTabChange,
   onBack,
@@ -523,6 +525,7 @@ export function ClaDetailView({
             isNew={isNew}
             networkLocked={networkLocked}
             inheritedCallsign={detail?.inherited_callsign ?? null}
+            stationNodeId={stationNodeId}
             canManageAdmin={canManageAdmin}
             onJsonValidityChange={setOtherJsonValid}
           />
@@ -530,6 +533,7 @@ export function ClaDetailView({
 
         {!isNew && activeTab === 'peers' && (
           <ClaPeersScheduleTab
+            key={claName}
             draft={draft}
             onChange={handleDraftChange}
             nextWindowsUtc={nextWindowsUtc}

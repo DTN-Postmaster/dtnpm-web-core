@@ -1068,4 +1068,37 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
       'POST /enable',
     ]);
   });
+
+  test('LTP Engine ID is derived from station node_id on new CLA and from peer EID when adding peers', async ({
+    page,
+  }) => {
+    // 1. New CLA: switching Protocol Engine to ltp pre-fills Local Engine ID from baseConfig.node_id ('dtn://stata.ampr.org/')
+    await page.goto('/#/station/radio/new');
+    const engineSelect = page.locator('label', { hasText: 'Protocol Engine' }).locator('..').locator('select');
+    await engineSelect.selectOption('ltp');
+
+    const localEngineInput = page.getByLabel('Local Engine ID');
+    await expect(localEngineInput).toHaveValue('110553885');
+
+    // 2. LTP Peers & Schedule tab: auto-fill Remote Engine ID from BPv7 Node ID
+    await page.goto('/#/station/radio/ltp-esp-a/peers');
+    await page.getByRole('button', { name: /\+ Add Peer/i }).click();
+
+    const remoteEngineInput = page.getByLabel('Remote Engine ID').first();
+    const nodeIdInput = page.getByLabel('BPv7 Node ID').first();
+
+    await expect(remoteEngineInput).toHaveValue('');
+    await nodeIdInput.fill('dtn://f4jxq-2/');
+    await expect(remoteEngineInput).toHaveValue('261732957');
+
+    // Manual override is preserved on subsequent EID edits
+    await remoteEngineInput.fill('99');
+    await nodeIdInput.fill('dtn://f4jxq-12/');
+    await expect(remoteEngineInput).toHaveValue('99');
+
+    // Clearing Remote Engine ID re-enables auto-fill on next EID edit
+    await remoteEngineInput.fill('');
+    await nodeIdInput.fill('dtn://f4jxq-2/');
+    await expect(remoteEngineInput).toHaveValue('261732957');
+  });
 });

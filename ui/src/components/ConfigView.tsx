@@ -687,6 +687,7 @@ export function ConfigView({
             key={selectedClaName}
             claName={selectedClaName}
             isNew={selectedClaName === 'new'}
+            stationNodeId={config?.node_id ?? null}
             activeTab={selectedClaTab}
             onTabChange={(tab) => {
               setOpenContactForCla(null);

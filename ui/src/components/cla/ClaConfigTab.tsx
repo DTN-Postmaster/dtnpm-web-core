@@ -4,6 +4,7 @@ import { Icon } from '../Icon';
 import { DiscoveredKissEndpoint } from './types';
 import { HqfbpPipelineEditor } from './HqfbpPipelineEditor';
 import { ModemCatSection } from './ModemCatSection';
+import { deriveLtpEngineIdFromEid } from './ltpEngineId';
 
 interface ClaConfigTabProps {
   draft: Record<string, any>;
@@ -11,6 +12,7 @@ interface ClaConfigTabProps {
   isNew: boolean;
   networkLocked: boolean;
   inheritedCallsign: string | null;
+  stationNodeId?: string | null;
   canManageAdmin: boolean;
   onJsonValidityChange?: (valid: boolean) => void;
 }
@@ -21,6 +23,7 @@ export function ClaConfigTab({
   isNew,
   networkLocked,
   inheritedCallsign,
+  stationNodeId = null,
   canManageAdmin,
   onJsonValidityChange,
 }: ClaConfigTabProps) {
@@ -65,7 +68,7 @@ export function ClaConfigTab({
         type: 'ltp',
         enabled: draft.enabled ?? true,
         aliases,
-        'engine-id': 1,
+        'engine-id': deriveLtpEngineIdFromEid(stationNodeId) ?? 1,
         'max-segment-payload-len': 200,
         rtt: '2s',
         'ack-margin': '1s',
@@ -494,13 +497,17 @@ export function ClaConfigTab({
                   <span>Local Engine ID</span>
                   <input
                     type="number"
+                    min={0}
+                    step={1}
                     disabled={locked}
                     value={draft['engine-id'] ?? 1}
                     onInput={(e) => {
                       const raw = (e.target as HTMLInputElement).value.trim();
                       if (!raw) return;
                       const n = Number(raw);
-                      if (Number.isFinite(n)) onChange({ ...draft, 'engine-id': n });
+                      if (Number.isSafeInteger(n) && n >= 0) {
+                        onChange({ ...draft, 'engine-id': n });
+                      }
                     }}
                     class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
                   />
