@@ -167,3 +167,100 @@ export function PttBadge({ ptt, stale, staleAgeSec }: PttBadgeProps) {
     </span>
   );
 }
+
+export interface PeerStatusPillProps {
+  status: 'connected' | 'disconnected' | 'connecting';
+  enabled?: boolean;
+  pausedByUser?: boolean;
+  retryAttempt?: number;
+  nextRetryInSec?: number | null;
+  stale?: boolean;
+  compact?: boolean;
+}
+
+export function PeerStatusPill({
+  status,
+  enabled = true,
+  pausedByUser = false,
+  retryAttempt = 0,
+  nextRetryInSec = null,
+  stale = false,
+  compact = false,
+}: PeerStatusPillProps) {
+  const sizeCls = compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs';
+  const iconSize = compact ? 11 : 12;
+
+  if (!enabled) {
+    return (
+      <span
+        class={`inline-flex items-center gap-1.5 font-semibold rounded-md border bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-600 ${sizeCls}`}
+      >
+        <Icon name="shield-off" size={iconSize} />
+        <span>Disabled</span>
+      </span>
+    );
+  }
+
+  if (pausedByUser) {
+    return (
+      <span
+        class={`inline-flex items-center gap-1.5 font-semibold rounded-md border bg-yellow-100 text-yellow-950 border-yellow-400 dark:bg-yellow-950 dark:text-yellow-200 dark:border-yellow-600 ${sizeCls}`}
+      >
+        <Icon name="pause" size={iconSize} />
+        <span>Paused</span>
+      </span>
+    );
+  }
+
+  if (stale) {
+    return (
+      <span
+        class={`inline-flex items-center gap-1.5 font-semibold rounded-md border bg-slate-200 text-slate-700 border-slate-400 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-600 ${sizeCls}`}
+      >
+        <span class="w-2 h-2 rounded-full bg-slate-400" aria-hidden="true" />
+        <span class="capitalize">{status}</span>
+        {!compact && <span class="text-[10px] opacity-80">(Stale)</span>}
+      </span>
+    );
+  }
+
+  if (status === 'connected') {
+    return (
+      <span
+        class={`inline-flex items-center gap-1.5 font-bold rounded-md border bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700 ${sizeCls}`}
+      >
+        <span class="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
+        <Icon name="check" size={iconSize} />
+        <span class="capitalize">{status}</span>
+      </span>
+    );
+  }
+
+  if (status === 'connecting') {
+    return (
+      <span
+        class={`inline-flex items-center gap-1.5 font-bold rounded-md border bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-600 ${sizeCls}`}
+      >
+        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+        <Icon name="loader-2" size={iconSize} className="animate-spin" />
+        <span class="capitalize">{status}</span>
+        {!compact && retryAttempt > 0 && (
+          <span class="font-mono text-[10px] opacity-90">
+            #{retryAttempt}
+            {nextRetryInSec != null ? ` · retry ${nextRetryInSec}s` : ''}
+          </span>
+        )}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      class={`inline-flex items-center gap-1.5 font-semibold rounded-md border bg-slate-200/70 text-slate-700 border-slate-300 dark:bg-slate-700/70 dark:text-slate-200 dark:border-slate-600 ${sizeCls}`}
+    >
+      <span class="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />
+      <Icon name="x-circle" size={iconSize} />
+      <span class="capitalize">{status}</span>
+    </span>
+  );
+}

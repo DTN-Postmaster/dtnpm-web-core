@@ -111,6 +111,18 @@ export interface ModemProcessStatus {
   last_exit: string | null;
 }
 
+export interface ManagedPeerEntryDto {
+  id: string;
+  enabled: boolean;
+  paused_by_user: boolean;
+  status: 'connected' | 'disconnected' | 'connecting';
+  last_attempt_at: string | null;
+  retry_attempt?: number;
+  next_retry_in_sec?: number | null;
+  last_error?: string | null;
+  connected_since_ms?: number | null;
+}
+
 export interface ClaSummaryItem {
   name: string;
   cla_type: string;
@@ -122,6 +134,7 @@ export interface ClaSummaryItem {
   active_peer: string | null;
   error_detail: string | null;
   window: CoordinatorWindowStatus;
+  peers?: ManagedPeerEntryDto[];
   modem_process: ModemProcessStatus;
   cat_process?: ModemProcessStatus;
   ptt: PttTelemetryDto;
@@ -189,6 +202,9 @@ export interface ClaTelemetryItem {
   sampled_at_ms: number;
   state: ClaOperationalState;
   active_peer: string | null;
+  error_detail?: string | null;
+  window?: CoordinatorWindowStatus;
+  peers?: ManagedPeerEntryDto[];
   ptt: PttTelemetryDto;
   cat: CatTelemetrySnapshot;
   tnc: TncTelemetryDto;

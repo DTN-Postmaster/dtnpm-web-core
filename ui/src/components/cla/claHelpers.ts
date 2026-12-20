@@ -78,6 +78,43 @@ export function getQuickActionMeta(
   return base;
 }
 
+export function extractConfiguredPeers(rawPeers: unknown): any[] {
+  if (Array.isArray(rawPeers)) return rawPeers;
+  if (rawPeers && typeof rawPeers === 'object') {
+    return Object.keys(rawPeers as Record<string, unknown>)
+      .map((eid) => eid.trim())
+      .filter((eid) => eid.length > 0)
+      .sort()
+      .map((eid) => ({ eid }));
+  }
+  return [];
+}
+
+export function resolvePeerTarget(peer: any): string {
+  if (typeof peer === 'string') return peer;
+  if (!peer || typeof peer !== 'object') return '';
+  return (
+    peer.address ||
+    peer.callsign ||
+    peer['node-id'] ||
+    peer.node_id ||
+    peer.eid ||
+    (peer.engine_id !== undefined ? String(peer.engine_id) : '') ||
+    (peer['engine-id'] !== undefined ? String(peer['engine-id']) : '')
+  );
+}
+
+export function findFallbackStatus<T>(
+  peerStatuses: Record<string, T> | undefined,
+  target: string,
+): T | undefined {
+  if (!peerStatuses || !target) return undefined;
+  if (peerStatuses[target]) return peerStatuses[target];
+  const lower = target.toLowerCase();
+  const matchedKey = Object.keys(peerStatuses).find((k) => k.toLowerCase() === lower);
+  return matchedKey ? peerStatuses[matchedKey] : undefined;
+}
+
 export function formatPeerLabel(p: any): string {
   if (!p || typeof p !== 'object') return String(p ?? '');
   if (p.callsign) return String(p.callsign);

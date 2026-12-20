@@ -10,6 +10,7 @@ import {
   isNetworkConfigLocked,
 } from './types';
 import { ClaStatusBadge } from './ClaStatusBadge';
+import { PeerStatusFallbackInfo } from './ClaPeerConnectivityList';
 import { ClaLiveCockpit } from './ClaLiveCockpit';
 import { ClaConfigTab } from './ClaConfigTab';
 import { ClaPeersScheduleTab } from './ClaPeersScheduleTab';
@@ -33,6 +34,11 @@ interface ClaDetailViewProps {
   onConfigChanged: () => void;
   initialOpenContact?: boolean;
   onInitialOpenContactHandled?: () => void;
+  peerStatuses?: Record<string, PeerStatusFallbackInfo>;
+  onForceConnectPeer?: (claName: string, peerTarget: string) => Promise<void>;
+  connectingPeer?: string | null;
+  connectMessage?: { claName: string; success: boolean; text: string } | null;
+  onDismissConnectMessage?: () => void;
 }
 
 export function ClaDetailView({
@@ -51,6 +57,11 @@ export function ClaDetailView({
   onConfigChanged,
   initialOpenContact = false,
   onInitialOpenContactHandled,
+  peerStatuses,
+  onForceConnectPeer,
+  connectingPeer = null,
+  connectMessage = null,
+  onDismissConnectMessage,
 }: ClaDetailViewProps) {
   const [detail, setDetail] = useState<ClaDetailResponse | null>(null);
   const [loading, setLoading] = useState(!isNew);
@@ -514,6 +525,11 @@ export function ClaDetailView({
             onOpenCatLink={() => handleTabSwitch('config')}
             initialOpenContact={initialOpenContact}
             onInitialOpenContactHandled={onInitialOpenContactHandled}
+            peerStatuses={peerStatuses}
+            onForceConnectPeer={onForceConnectPeer}
+            connectingPeer={connectingPeer}
+            connectMessage={connectMessage}
+            onDismissConnectMessage={onDismissConnectMessage}
           />
         )}
 

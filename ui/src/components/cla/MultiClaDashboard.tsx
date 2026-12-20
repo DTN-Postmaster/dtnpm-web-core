@@ -9,24 +9,18 @@ import {
   canonicalClaAliases,
 } from './types';
 import { ClaStatusBadge } from './ClaStatusBadge';
+import { ClaPeerConnectivityList, PeerStatusFallbackInfo } from './ClaPeerConnectivityList';
 import { ClaDetailTab } from './ClaDetailView';
 import {
-  formatPeerLabel,
-  getPeerKey,
+  extractConfiguredPeers,
   getQuickActionMeta,
   isAbortableState,
   postClaAction,
 } from './claHelpers';
 
-interface PeerStatusInfo {
-  address: string;
-  status: 'connected' | 'disconnected' | 'connecting';
-  last_attempt_at: string | null;
-}
-
 interface MultiClaDashboardProps {
   fallbackClas: Array<{ name: string; type: string; [key: string]: any }>;
-  peerStatuses: Record<string, PeerStatusInfo>;
+  peerStatuses: Record<string, PeerStatusFallbackInfo>;
   telemetryByCla: Record<string, ClaTelemetryItem>;
   refreshTick?: number;
   canManageAdmin: boolean;
@@ -163,6 +157,9 @@ export function MultiClaDashboard({
       ...item,
       state: tel.state,
       active_peer: tel.active_peer,
+      peers: tel.peers ?? item.peers,
+      window: tel.window ?? item.window,
+      error_detail: tel.error_detail ?? item.error_detail,
       ptt: tel.ptt,
       cat: tel.cat,
       tnc: tel.tnc,
@@ -445,94 +442,20 @@ export function MultiClaDashboard({
                 </div>
 
                 {/* Compact Configured Peers list (keeps legacy station-overview.spec.ts parity) */}
-                {Array.isArray(rawCfg.peers) && rawCfg.peers.length > 0 && (
-                  <div class="pt-2 border-t border-slate-200 dark:border-slate-700 text-xs">
-                    {connectMessage && connectMessage.claName === cla.name && (
-                      <div
-                        class={`mb-2 p-2 rounded-lg text-xs font-medium border flex items-center justify-between ${
-                          connectMessage.success
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 text-emerald-800 dark:text-emerald-300'
-                            : 'bg-red-50 dark:bg-red-950/60 border-red-300 text-red-800 dark:text-red-300'
-                        }`}
-                      >
-                        <span>
-                          <span class="inline-flex items-center gap-1"><Icon name={connectMessage.success ? 'check' : 'alert-triangle'} size={13} /> {connectMessage.text}</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={onDismissConnectMessage}
-                          class="text-xs hover:underline ml-2 cursor-pointer"
-                        >
-                          <Icon name="x" size={13} />
-                        </button>
-                      </div>
-                    )}
-                    <div class="divide-y divide-slate-200/80 dark:divide-slate-700/80">
-                      {rawCfg.peers.map((peer: any, idx: number) => {
-                        const peerTarget =
-                          typeof peer === 'string'
-                            ? peer
-                            : peer.address ||
-                              peer.callsign ||
-                              peer['node-id'] ||
-                              (peer.engine_id !== undefined ? String(peer.engine_id) : '');
-                        const isConnecting = connectingPeer === peerTarget;
-                        const statusObj =
-                          peerStatuses[peerTarget] ||
-                          (typeof peer === 'string' ? peerStatuses[peer] : undefined);
-                        const status = statusObj?.status || 'disconnected';
-                        return (
-                          <div
-                            key={getPeerKey(peer, idx)}
-                            class="py-1.5 flex items-center justify-between font-mono text-[11px]"
-                          >
-                            <span class="font-semibold text-slate-800 dark:text-slate-200">
-                              {formatPeerLabel(peer)}
-                            </span>
-                            <div class="flex items-center gap-2">
-                              <span
-                                class={`px-2 py-0.5 rounded flex items-center gap-1 ${
-                                  status === 'connected'
-                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                    : status === 'connecting'
-                                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                                    : 'bg-slate-200/70 text-slate-600 dark:bg-slate-700/70 dark:text-slate-300'
-                                }`}
-                              >
-                                <span
-                                  class={`w-2 h-2 rounded-full ${
-                                    status === 'connected'
-                                      ? 'bg-emerald-500'
-                                      : status === 'connecting'
-                                      ? 'bg-amber-500'
-                                      : 'bg-rose-500'
-                                  }`}
-                                  aria-hidden="true"
-                                />
-                                <span class="capitalize">{status}</span>
-                              </span>
-                              {canManageAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => onForceConnectPeer(cla.name, peerTarget)}
-                                  disabled={isConnecting}
-                                  class="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 cursor-pointer disabled:opacity-50"
-                                >
-                                  <Icon
-                                    name={isConnecting ? 'loader-2' : 'plug'}
-                                    size={12}
-                                    className={isConnecting ? 'animate-spin' : ''}
-                                  />{' '}
-                                  <span>{isConnecting ? 'Connecting...' : 'Connect'}</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                <ClaPeerConnectivityList
+                  claName={cla.name}
+                  claState={cla.state}
+                  configuredPeers={extractConfiguredPeers(rawCfg.peers)}
+                  runtimePeers={cla.peers}
+                  peerStatuses={peerStatuses}
+                  activePeer={cla.active_peer}
+                  mode="compact"
+                  canManageAdmin={canManageAdmin}
+                  connectingPeer={connectingPeer}
+                  connectMessage={connectMessage}
+                  onDismissConnectMessage={onDismissConnectMessage}
+                  onConnectPeer={(peerTarget) => onForceConnectPeer(cla.name, peerTarget)}
+                />
               </div>
             );
           })}

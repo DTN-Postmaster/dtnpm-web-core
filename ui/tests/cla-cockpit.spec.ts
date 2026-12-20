@@ -1122,4 +1122,368 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     await nodeIdInput.fill('dtn://f4jxq-2/');
     await expect(remoteEngineInput).toHaveValue('261732957');
   });
+
+  test('Live Cockpit shows Peer Connectivity list parity and explicit Open Contact Now dialing/connected/failed states', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      class MockEventSource {
+        static instances: MockEventSource[] = [];
+        listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
+        onopen: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(public url: string) {
+          MockEventSource.instances.push(this);
+          setTimeout(() => this.onopen?.(), 20);
+        }
+        addEventListener(type: string, cb: (e: MessageEvent) => void) {
+          (this.listeners[type] ||= []).push(cb);
+        }
+        removeEventListener() {}
+        close() {}
+        emit(type: string, payload: unknown) {
+          const ev = new MessageEvent(type, { data: JSON.stringify(payload) });
+          for (const fn of this.listeners[type] || []) fn(ev);
+        }
+      }
+      (window as any).__mockEventSources = MockEventSource.instances;
+      (window as any).EventSource = MockEventSource;
+    });
+
+    await page.route('**/api/v1/clas/status', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          { address: 'STATB', status: 'disconnected', last_attempt_at: null },
+        ]),
+      }),
+    );
+
+    await page.route('**/api/v1/clas/merc-1', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: {
+            ...mockOverview.clas[1],
+            state: 'IDLE_MANUAL',
+            active_peer: null,
+            peers: [
+              {
+                id: 'STATB',
+                enabled: true,
+                paused_by_user: false,
+                status: 'disconnected',
+                last_attempt_at: null,
+                retry_attempt: 0,
+                next_retry_in_sec: null,
+                last_error: null,
+                connected_since_ms: null,
+              },
+            ],
+            config: { name: 'merc-1', type: 'mercury-arq', peers: [{ callsign: 'STATB' }] },
+          },
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: false,
+            has_managed_modem: false,
+            is_rf: true,
+            unidirectional: false,
+            config_locked_by_session: false,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      }),
+    );
+
+    await page.route('**/api/v1/clas/merc-1/open-window', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":"opened"}' }),
+    );
+
+    await page.goto('/#/station/radio/merc-1');
+
+    // Peer Connectivity card is visible with STATB disconnected
+    await expect(page.getByRole('heading', { name: 'Peer Connectivity' })).toBeVisible();
+    await expect(page.getByText('0/1 Connected')).toBeVisible();
+    await expect(page.getByText('disconnected', { exact: true })).toBeVisible();
+
+    // Open Contact Now -> Start Window
+    await page.getByRole('button', { name: /Open Contact Now/i }).click();
+    await page.getByRole('button', { name: /Start Window/i }).click();
+
+    // Push 1 Hz SSE telemetry: dialing STATB with retry backoff
+    await page.evaluate(() => {
+      const es = (window as any).__mockEventSources.find((x: any) =>
+        x.url.includes('cla_telemetry=true'),
+      );
+      es?.emit('cla_telemetry', {
+        clas: [
+          {
+            name: 'merc-1',
+            sampled_at_ms: Date.now(),
+            state: 'CONNECTING',
+            active_peer: 'STATB',
+            error_detail: null,
+            window: {
+              mode: 'opportunistic',
+              suspended: false,
+              draining: false,
+              active_peer: 'STATB',
+              remaining_sec: 585,
+              grace_remaining_sec: null,
+              next_window_utc: null,
+            },
+            peers: [
+              {
+                id: 'STATB',
+                enabled: true,
+                paused_by_user: false,
+                status: 'connecting',
+                last_attempt_at: '2026-12-20T12:00:00Z',
+                retry_attempt: 2,
+                next_retry_in_sec: 4,
+                last_error: 'Timeout waiting for ACK',
+                connected_since_ms: null,
+              },
+            ],
+            ptt: { state: 'RX', tx_continuous_sec: 0, tot_warning_sec: 60, tot_exceeded: false },
+            cat: { configured: false, online: false, sampled_at_ms: null, s_meter: null, rssi_dbm: null, freq_hz: null, mode: null, ptt_tx: null, error: null },
+            tnc: { online: true, sampled_at_ms: null, protocol: 'mercury-arq', snr_db: null, bandwidth_hz: 2300, phy_rate_bps: null, tx_frames: 0, rx_frames: 0, retries: 0, ltp_turnaround: null, hqfbp_burst: null, kiss_hw: null, last_error: null },
+            queue: { queued_bundles: 0, queued_bytes: 0, min_ttl_sec: null, high_queue_warning: false, in_flight: null },
+          },
+        ],
+      });
+    });
+
+    await expect(page.getByText('Calling STATB', { exact: true })).toBeVisible();
+    await expect(page.getByText(/attempt #2, next retry in 4s/i)).toBeVisible();
+
+    // Push 1 Hz SSE telemetry: connected to STATB
+    await page.evaluate(() => {
+      const es = (window as any).__mockEventSources.find((x: any) =>
+        x.url.includes('cla_telemetry=true'),
+      );
+      es?.emit('cla_telemetry', {
+        clas: [
+          {
+            name: 'merc-1',
+            sampled_at_ms: Date.now(),
+            state: 'CONNECTED',
+            active_peer: 'STATB',
+            error_detail: null,
+            window: {
+              mode: 'opportunistic',
+              suspended: false,
+              draining: false,
+              active_peer: 'STATB',
+              remaining_sec: 540,
+              grace_remaining_sec: null,
+              next_window_utc: null,
+            },
+            peers: [
+              {
+                id: 'STATB',
+                enabled: true,
+                paused_by_user: false,
+                status: 'connected',
+                last_attempt_at: '2026-12-20T12:00:05Z',
+                retry_attempt: 0,
+                next_retry_in_sec: null,
+                last_error: null,
+                connected_since_ms: Date.now() - 10_000,
+              },
+            ],
+            ptt: { state: 'RX', tx_continuous_sec: 0, tot_warning_sec: 60, tot_exceeded: false },
+            cat: { configured: false, online: false, sampled_at_ms: null, s_meter: null, rssi_dbm: null, freq_hz: null, mode: null, ptt_tx: null, error: null },
+            tnc: { online: true, sampled_at_ms: null, protocol: 'mercury-arq', snr_db: null, bandwidth_hz: 2300, phy_rate_bps: null, tx_frames: 1, rx_frames: 1, retries: 0, ltp_turnaround: null, hqfbp_burst: null, kiss_hw: null, last_error: null },
+            queue: { queued_bundles: 0, queued_bytes: 0, min_ttl_sec: null, high_queue_warning: false, in_flight: null },
+          },
+        ],
+      });
+    });
+
+    await expect(page.getByText('Connected to STATB')).toBeVisible();
+    await expect(page.getByText('1/1 Connected')).toBeVisible();
+    await expect(page.getByText('connected', { exact: true })).toBeVisible();
+
+    // Push 1 Hz SSE telemetry: contact failed/timed out
+    await page.evaluate(() => {
+      const es = (window as any).__mockEventSources.find((x: any) =>
+        x.url.includes('cla_telemetry=true'),
+      );
+      es?.emit('cla_telemetry', {
+        clas: [
+          {
+            name: 'merc-1',
+            sampled_at_ms: Date.now(),
+            state: 'IDLE_MANUAL',
+            active_peer: null,
+            error_detail: 'Window expired without link',
+            window: {
+              mode: 'manual',
+              suspended: false,
+              draining: false,
+              active_peer: null,
+              remaining_sec: null,
+              grace_remaining_sec: null,
+              next_window_utc: null,
+            },
+            peers: [
+              {
+                id: 'STATB',
+                enabled: true,
+                paused_by_user: false,
+                status: 'disconnected',
+                last_attempt_at: '2026-12-20T12:01:00Z',
+                retry_attempt: 3,
+                next_retry_in_sec: null,
+                last_error: 'Window expired without link',
+                connected_since_ms: null,
+              },
+            ],
+            ptt: { state: 'RX', tx_continuous_sec: 0, tot_warning_sec: 60, tot_exceeded: false },
+            cat: { configured: false, online: false, sampled_at_ms: null, s_meter: null, rssi_dbm: null, freq_hz: null, mode: null, ptt_tx: null, error: null },
+            tnc: { online: true, sampled_at_ms: null, protocol: 'mercury-arq', snr_db: null, bandwidth_hz: 2300, phy_rate_bps: null, tx_frames: 1, rx_frames: 1, retries: 0, ltp_turnaround: null, hqfbp_burst: null, kiss_hw: null, last_error: null },
+            queue: { queued_bundles: 0, queued_bytes: 0, min_ttl_sec: null, high_queue_warning: false, in_flight: null },
+          },
+        ],
+      });
+    });
+
+    await expect(page.getByText(/Contact with STATB failed after 3 attempt\(s\)/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Retry$/i })).toBeVisible();
+
+    // Clicking Retry clears the failure banner without flashing a stale error before telemetry updates
+    await page.getByRole('button', { name: /^Retry$/i }).click();
+    await expect(page.getByText(/Contact with STATB failed after 3 attempt\(s\)/i)).not.toBeVisible();
+
+    // Ad-hoc peer appears in Peer Connectivity list with 'ad-hoc' badge
+    await page.evaluate(() => {
+      const es = (window as any).__mockEventSources.find((x: any) =>
+        x.url.includes('cla_telemetry=true'),
+      );
+      es?.emit('cla_telemetry', {
+        clas: [
+          {
+            name: 'merc-1',
+            sampled_at_ms: Date.now(),
+            state: 'CONNECTED',
+            active_peer: 'F4JXQ',
+            error_detail: null,
+            window: {
+              mode: 'opportunistic',
+              suspended: false,
+              draining: false,
+              active_peer: 'F4JXQ',
+              remaining_sec: 120,
+              grace_remaining_sec: null,
+              next_window_utc: null,
+            },
+            peers: [
+              {
+                id: 'STATB',
+                enabled: true,
+                paused_by_user: false,
+                status: 'disconnected',
+                last_attempt_at: null,
+              },
+              {
+                id: 'F4JXQ',
+                enabled: true,
+                paused_by_user: false,
+                status: 'connected',
+                last_attempt_at: '2026-12-20T12:02:00Z',
+                connected_since_ms: Date.now() - 5_000,
+              },
+            ],
+            ptt: { state: 'RX', tx_continuous_sec: 0, tot_warning_sec: 60, tot_exceeded: false },
+            cat: { configured: false, online: false, sampled_at_ms: null, s_meter: null, rssi_dbm: null, freq_hz: null, mode: null, ptt_tx: null, error: null },
+            tnc: { online: true, sampled_at_ms: null, protocol: 'mercury-arq', snr_db: null, bandwidth_hz: 2300, phy_rate_bps: null, tx_frames: 1, rx_frames: 1, retries: 0, ltp_turnaround: null, hqfbp_burst: null, kiss_hw: null, last_error: null },
+            queue: { queued_bundles: 0, queued_bytes: 0, min_ttl_sec: null, high_queue_warning: false, in_flight: null },
+          },
+        ],
+      });
+    });
+
+    await expect(page.getByText('F4JXQ', { exact: true })).toBeVisible();
+    await expect(page.getByText('ad-hoc', { exact: true })).toBeVisible();
+    await expect(page.getByText('Connected to F4JXQ')).toBeVisible();
+  });
+
+  test('Stale Data Guard dims Peer Connectivity and Active Contact strip when SSE stalls', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      class MockEventSource {
+        static instances: MockEventSource[] = [];
+        listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
+        onopen: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(public url: string) {
+          MockEventSource.instances.push(this);
+          setTimeout(() => this.onopen?.(), 20);
+        }
+        addEventListener(type: string, cb: (e: MessageEvent) => void) {
+          (this.listeners[type] ||= []).push(cb);
+        }
+        removeEventListener() {}
+        close() {}
+        emit(type: string, payload: unknown) {
+          const ev = new MessageEvent(type, { data: JSON.stringify(payload) });
+          for (const fn of this.listeners[type] || []) fn(ev);
+        }
+      }
+      (window as any).__mockEventSources = MockEventSource.instances;
+      (window as any).EventSource = MockEventSource;
+    });
+
+    await page.route('**/api/v1/clas/merc-1', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: {
+            ...mockOverview.clas[1],
+            state: 'CONNECTED',
+            active_peer: 'STATB',
+            peers: [
+              {
+                id: 'STATB',
+                enabled: true,
+                paused_by_user: false,
+                status: 'connected',
+                last_attempt_at: '2026-12-20T12:00:00Z',
+                connected_since_ms: Date.now() - 5_000,
+              },
+            ],
+            config: { name: 'merc-1', type: 'mercury-arq', peers: [{ callsign: 'STATB' }] },
+          },
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: false,
+            has_managed_modem: false,
+            is_rf: true,
+            unidirectional: false,
+            config_locked_by_session: false,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      }),
+    );
+
+    await page.goto('/#/station/radio/merc-1');
+    await expect(page.getByText('Connected to STATB')).toBeVisible();
+
+    // Wait > 3s without any SSE cla_telemetry tick so Stale Data Guard activates
+    await expect(page.getByText('Connected to STATB (Stale)')).toBeVisible({ timeout: 6000 });
+    await expect(page.getByText('(Stale)', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Telemetry stale')).toBeVisible();
+  });
 });

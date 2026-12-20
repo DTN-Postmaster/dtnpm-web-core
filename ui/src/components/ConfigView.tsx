@@ -706,6 +706,11 @@ export function ConfigView({
             sseStatus={sseStatus || 'connecting'}
             canManageAdmin={canManageAdmin}
             onConfigChanged={onRefresh}
+            peerStatuses={peerStatuses}
+            onForceConnectPeer={handleForceConnect}
+            connectingPeer={connectingPeer}
+            connectMessage={connectMessage}
+            onDismissConnectMessage={() => setConnectMessage(null)}
           />
         ) : (
         <>

@@ -3,11 +3,17 @@ import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
 import { Icon } from '../Icon';
 import { ClaConsoleEntry, ClaDetailResponse, ClaTelemetryItem } from './types';
 import { ClaStatusBadge, PttBadge } from './ClaStatusBadge';
+import { ClaPeerConnectivityList, PeerStatusFallbackInfo } from './ClaPeerConnectivityList';
 import { EspHardwareDrawer } from './EspHardwareDrawer';
 import { formatMmSs, isTelemetryStale, isTotAlertActive } from '../../utils/telemetryGuards';
 import { playChime } from '../../utils/audio';
 import { formatAgeShort, AtlasHeardItem } from '../AtlasView';
-import { postClaAction } from './claHelpers';
+import {
+  extractConfiguredPeers,
+  findFallbackStatus,
+  postClaAction,
+  resolvePeerTarget,
+} from './claHelpers';
 
 interface ClaLiveCockpitProps {
   detail: ClaDetailResponse;
@@ -20,6 +26,11 @@ interface ClaLiveCockpitProps {
   onOpenCatLink: () => void;
   initialOpenContact?: boolean;
   onInitialOpenContactHandled?: () => void;
+  peerStatuses?: Record<string, PeerStatusFallbackInfo>;
+  onForceConnectPeer?: (claName: string, peerTarget: string) => Promise<void>;
+  connectingPeer?: string | null;
+  connectMessage?: { claName: string; success: boolean; text: string } | null;
+  onDismissConnectMessage?: () => void;
 }
 
 export function ClaLiveCockpit({
@@ -33,10 +44,18 @@ export function ClaLiveCockpit({
   onOpenCatLink,
   initialOpenContact = false,
   onInitialOpenContactHandled,
+  peerStatuses,
+  onForceConnectPeer,
+  connectingPeer = null,
+  connectMessage = null,
+  onDismissConnectMessage,
 }: ClaLiveCockpitProps) {
   const { summary, capabilities, queue_items, console_backlog } = detail;
   const state = liveTelemetry?.state ?? summary.state;
   const activePeer = liveTelemetry?.active_peer ?? summary.active_peer;
+  const errorDetail = liveTelemetry?.error_detail ?? summary.error_detail;
+  const windowStatus = liveTelemetry?.window ?? summary.window;
+  const runtimePeers = liveTelemetry?.peers ?? summary.peers ?? [];
   const ptt = liveTelemetry?.ptt ?? summary.ptt;
   const cat = liveTelemetry?.cat ?? summary.cat;
   const tnc = liveTelemetry?.tnc ?? summary.tnc;
@@ -88,10 +107,9 @@ export function ClaLiveCockpit({
     }
   }, [initialOpenContact, canManageAdmin, onInitialOpenContactHandled]);
   const [targetPeer, setTargetPeer] = useState<string>(() => {
-    const peers = summary.config?.peers;
-    if (Array.isArray(peers) && peers.length > 0) {
-      const p0 = peers[0];
-      return typeof p0 === 'string' ? p0 : p0.callsign || p0['node-id'] || p0.address || '';
+    const peers = extractConfiguredPeers(summary.config?.peers);
+    if (peers.length > 0) {
+      return resolvePeerTarget(peers[0]);
     }
     return '';
   });
@@ -116,7 +134,15 @@ export function ClaLiveCockpit({
 
   const [abortConfirmOpen, setAbortConfirmOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [busyPeer, setBusyPeer] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [contactAttempt, setContactAttempt] = useState<{
+    peer: string;
+    durationSec: number;
+    untilDrained: boolean;
+    sawActive: boolean;
+  } | null>(null);
+  const [dismissedOutcome, setDismissedOutcome] = useState(false);
 
   // SetHardware drawer state
   const [espChannel, setEspChannel] = useState<number>(tnc.kiss_hw?.esp_status?.channel ?? 1);
@@ -291,6 +317,94 @@ export function ClaLiveCockpit({
     tnc.kiss_hw?.dialect === 'esp-pdu-tnc' || tnc.kiss_hw?.esp_status != null;
   const espLongRangeSelected = espPhyRate.startsWith('lr');
 
+  const dialingPeer = runtimePeers.find((p) => p.status === 'connecting') ?? null;
+  const connectedRuntimePeer = runtimePeers.find((p) => p.status === 'connected') ?? null;
+  const isDialing = state === 'CONNECTING' || dialingPeer !== null;
+  const attemptPeerEntry = contactAttempt
+    ? runtimePeers.find((p) => p.id.toLowerCase() === contactAttempt.peer.toLowerCase())
+    : undefined;
+
+  useEffect(() => {
+    if (!contactAttempt) return;
+    if (
+      state === 'CONNECTING' ||
+      state === 'CONNECTED' ||
+      dialingPeer !== null ||
+      connectedRuntimePeer !== null
+    ) {
+      if (!contactAttempt.sawActive) {
+        setContactAttempt((prev) => (prev ? { ...prev, sawActive: true } : prev));
+      }
+    }
+  }, [contactAttempt, state, dialingPeer, connectedRuntimePeer]);
+
+  const handleOpenContact = async (peer: string, durationSec: number, untilDrained: boolean) => {
+    const trimmed = peer.trim();
+    setDismissedOutcome(false);
+    setContactAttempt(
+      trimmed ? { peer: trimmed, durationSec, untilDrained, sawActive: false } : null,
+    );
+    await callAction('open-window', {
+      peer: trimmed || null,
+      duration_sec: durationSec,
+      until_drained: untilDrained,
+    });
+  };
+
+  const handlePeerConnect = async (peerTarget: string) => {
+    if (!peerTarget) return;
+    if (summary.cla_type.toLowerCase() === 'tcpclv4' && onForceConnectPeer) {
+      await onForceConnectPeer(summary.name, peerTarget);
+      onActionDone();
+      return;
+    }
+    await handleOpenContact(peerTarget, 180, true);
+  };
+
+  const handlePeerPauseResume = async (peerTarget: string, action: 'pause' | 'resume') => {
+    try {
+      setBusyPeer(peerTarget);
+      setActionMsg(null);
+      const result = await postClaAction(
+        summary.name,
+        `peers/${encodeURIComponent(peerTarget)}/${action}`,
+        {},
+      );
+      if (!result.ok) {
+        setActionMsg({ ok: false, text: result.error });
+        return;
+      }
+      onActionDone();
+    } finally {
+      setBusyPeer(null);
+    }
+  };
+
+  const failedOutcomeError =
+    !isDialing &&
+    state !== 'CONNECTED' &&
+    state !== 'DRAINING' &&
+    !dismissedOutcome &&
+    !(contactAttempt && !contactAttempt.sawActive)
+      ? contactAttempt?.sawActive &&
+        attemptPeerEntry?.status === 'disconnected' &&
+        attemptPeerEntry.last_error
+        ? {
+            displayPeer: attemptPeerEntry.id,
+            retryTarget: attemptPeerEntry.id,
+            attempts: attemptPeerEntry.retry_attempt ?? 0,
+            error: attemptPeerEntry.last_error,
+          }
+        : state !== 'ERROR' && errorDetail
+        ? {
+            displayPeer: contactAttempt?.peer || activePeer || 'Peer',
+            retryTarget: contactAttempt?.peer || activePeer || null,
+            attempts: attemptPeerEntry?.retry_attempt ?? 0,
+            error: errorDetail,
+          }
+        : null
+      : null;
+
   return (
     <div class="space-y-5">
       {/* Stale Data Guard Banner (> 3s) */}
@@ -377,19 +491,19 @@ export function ClaLiveCockpit({
         <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-300">
           <div class="flex items-center gap-2">
             <ClaStatusBadge state={state} activePeer={activePeer} announce />
-            {state === 'DRAINING' && summary.window.grace_remaining_sec !== null && (
+            {state === 'DRAINING' && windowStatus.grace_remaining_sec !== null && (
               <span class="font-mono px-2 py-0.5 rounded bg-orange-100 text-orange-950 dark:bg-orange-950 dark:text-orange-200">
-                Grace: {formatMmSs(summary.window.grace_remaining_sec)}
+                Grace: {formatMmSs(windowStatus.grace_remaining_sec)}
               </span>
             )}
-            {summary.window.remaining_sec !== null && (
+            {windowStatus.remaining_sec !== null && (
               <span class="font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-900">
-                Window: {formatMmSs(summary.window.remaining_sec)} left
+                Window: {formatMmSs(windowStatus.remaining_sec)} left
               </span>
             )}
-            {summary.window.mode === 'scheduled' && summary.window.next_window_utc && (
+            {windowStatus.mode === 'scheduled' && windowStatus.next_window_utc && (
               <span class="hidden sm:inline font-mono text-slate-500">
-                Next: {summary.window.next_window_utc}
+                Next: {windowStatus.next_window_utc}
               </span>
             )}
           </div>
@@ -466,6 +580,115 @@ export function ClaLiveCockpit({
           </div>
         )}
 
+        {/* Active Contact / Dialing Strip */}
+        {isDialing && (
+          <div
+            role="status"
+            aria-live="polite"
+            class={`p-3 rounded-xl border border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-100 text-xs flex flex-wrap items-center justify-between gap-2 transition ${
+              stale ? 'grayscale opacity-50' : ''
+            }`}
+          >
+            <div class="flex flex-wrap items-center gap-2 font-mono">
+              <Icon
+                name="loader-2"
+                size={14}
+                className={`${stale ? '' : 'animate-spin'} text-amber-700 dark:text-amber-300`}
+              />
+              <span class="font-bold">
+                Calling {dialingPeer?.id ?? activePeer ?? contactAttempt?.peer ?? 'peer'}
+                {stale ? ' (Stale)' : ''}
+              </span>
+              {dialingPeer && (dialingPeer.retry_attempt ?? 0) > 0 && (
+                <span>
+                  — attempt #{dialingPeer.retry_attempt}
+                  {dialingPeer.next_retry_in_sec != null
+                    ? `, next retry in ${dialingPeer.next_retry_in_sec}s`
+                    : ''}
+                </span>
+              )}
+              {windowStatus.remaining_sec !== null && (
+                <span class="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60">
+                  {formatMmSs(windowStatus.remaining_sec)} left
+                </span>
+              )}
+            </div>
+            {dialingPeer?.last_error && (
+              <span class="text-[11px] font-mono text-amber-900/90 dark:text-amber-200/90">
+                Last error: {dialingPeer.last_error}
+              </span>
+            )}
+          </div>
+        )}
+
+        {!isDialing && state === 'CONNECTED' && (
+          <div
+            role="status"
+            aria-live="polite"
+            class={`p-3 rounded-xl border border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-100 text-xs flex flex-wrap items-center justify-between gap-2 transition ${
+              stale ? 'grayscale opacity-50' : ''
+            }`}
+          >
+            <span class="inline-flex items-center gap-2 font-mono font-bold">
+              <Icon name="check" size={14} className="text-emerald-700 dark:text-emerald-300" />
+              Connected to {activePeer ?? connectedRuntimePeer?.id ?? 'peer'}
+              {stale ? ' (Stale)' : ''}
+            </span>
+            <span class="font-mono text-[11px]">
+              {windowStatus.remaining_sec !== null
+                ? `Window: ${formatMmSs(windowStatus.remaining_sec)} left`
+                : windowStatus.mode === 'opportunistic'
+                ? 'Active until queue drained'
+                : 'Active session'}
+            </span>
+          </div>
+        )}
+
+        {failedOutcomeError && (
+          <div
+            role="alert"
+            class="p-3 rounded-xl border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-100 text-xs flex flex-wrap items-center justify-between gap-2"
+          >
+            <div class="space-y-0.5">
+              <div class="font-bold inline-flex items-center gap-1.5">
+                <Icon name="alert-triangle" size={14} />
+                <span>
+                  Contact with {failedOutcomeError.displayPeer} failed
+                  {failedOutcomeError.attempts > 0
+                    ? ` after ${failedOutcomeError.attempts} attempt(s)`
+                    : ''}
+                </span>
+              </div>
+              <div class="font-mono text-[11px]">{failedOutcomeError.error}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              {canManageAdmin && failedOutcomeError.retryTarget && (
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() =>
+                    handleOpenContact(
+                      failedOutcomeError.retryTarget!,
+                      contactAttempt?.durationSec ?? 600,
+                      contactAttempt?.untilDrained ?? false,
+                    )
+                  }
+                  class="min-h-12 sm:min-h-0 px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDismissedOutcome(true)}
+                class="min-h-12 sm:min-h-0 px-3 py-1.5 rounded-lg border border-red-300 dark:border-red-700 font-semibold cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Opportunistic Window Popover */}
         {openWindowOpen && (
           <div
@@ -507,14 +730,18 @@ export function ClaLiveCockpit({
                             </option>
                           );
                         })}
-                        {(Array.isArray(summary.config?.peers) ? summary.config.peers : []).map(
+                        {extractConfiguredPeers(summary.config?.peers).map(
                           (p: any, idx: number) => {
-                            const val =
-                              typeof p === 'string' ? p : p.callsign || p['node-id'] || p.address || '';
+                            const val = resolvePeerTarget(p);
                             if (!val || heardCallsigns.has(String(val).toUpperCase())) return null;
+                            const rt = runtimePeers.find(
+                              (rp) => rp.id.toLowerCase() === String(val).toLowerCase(),
+                            );
+                            const fb = findFallbackStatus(peerStatuses, val);
+                            const liveSt = rt?.status ?? fb?.status;
                             return (
                               <option key={`cfg-${idx}-${val}`} value={val}>
-                                {`${val} — configured peer`}
+                                {`${val} — configured peer${liveSt ? ` (${liveSt})` : ''}`}
                               </option>
                             );
                           }
@@ -567,11 +794,11 @@ export function ClaLiveCockpit({
                       : 10;
                     setWindowDurationInput(String(clampedMin));
                     setOpenWindowOpen(false);
-                    await callAction('open-window', {
-                      peer: targetPeer.trim() || null,
-                      duration_sec: clampedMin === 0 ? 0 : clampedMin * 60,
-                      until_drained: clampedMin === 0,
-                    });
+                    await handleOpenContact(
+                      targetPeer,
+                      clampedMin === 0 ? 0 : clampedMin * 60,
+                      clampedMin === 0,
+                    );
                   }}
                   class="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white cursor-pointer disabled:opacity-50"
                 >
@@ -625,6 +852,25 @@ export function ClaLiveCockpit({
           </div>
         )}
       </div>
+
+      {/* Peer Connectivity List (Parity with Multi-CLA Dashboard) */}
+      <ClaPeerConnectivityList
+        claName={summary.name}
+        claState={state}
+        configuredPeers={extractConfiguredPeers(summary.config?.peers)}
+        runtimePeers={runtimePeers}
+        peerStatuses={peerStatuses}
+        activePeer={activePeer}
+        mode="detailed"
+        stale={stale}
+        canManageAdmin={canManageAdmin}
+        connectingPeer={connectingPeer}
+        busyPeer={busyPeer}
+        connectMessage={connectMessage}
+        onDismissConnectMessage={onDismissConnectMessage}
+        onConnectPeer={handlePeerConnect}
+        onPeerAction={handlePeerPauseResume}
+      />
 
       {/* ZONE 2: Adaptive Signal/CAT + Modem/TNC Telemetry */}
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
