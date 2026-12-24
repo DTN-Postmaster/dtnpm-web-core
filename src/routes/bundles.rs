@@ -178,6 +178,7 @@ async fn build_and_inject_bundle(
         lifetime.as_secs()
     );
 
+    let retained_copy = is_chat_sender.then(|| bundle_bytes.clone());
     state.injector.inject(bundle_bytes).await.map_err(|e| {
         tracing::error!("Failed to inject bundle {}: {e}", bundle_id);
         (
@@ -194,11 +195,24 @@ async fn build_and_inject_bundle(
             content,
             auth_status,
         );
+        let msg_expiry = message.expiry_timestamp;
         match state
             .internal_storage
             .insert_chat_message_if_absent(&message)
         {
-            Ok(true) => state.service_tracker.broadcast_chat_message(message),
+            Ok(true) => {
+                if let Some(raw_bytes) = retained_copy
+                    && let Err(retain_err) = state
+                        .internal_storage
+                        .retain_raw_bundle(&bundle_id, &raw_bytes, msg_expiry)
+                {
+                    tracing::warn!(
+                        bundle_id = %bundle_id,
+                        "Failed to retain outbound generic chat raw bundle: {retain_err}"
+                    );
+                }
+                state.service_tracker.broadcast_chat_message(message);
+            }
             Ok(false) => {}
             Err(err) => {
                 tracing::warn!("Failed to store generic-sender outbound chat message: {err}");
@@ -514,6 +528,58 @@ pub struct BundleQuery {
     pub download: Option<bool>,
 }
 
+async fn resolve_retained_raw_bundle_path(
+    state: &AppState,
+    id: &str,
+) -> Option<std::path::PathBuf> {
+    let storage = state.internal_storage.clone();
+    let id_owned = id.to_string();
+    let now_ms = dtnpm_core::internal_storage::InternalStorage::current_unix_ms();
+    match tokio::task::spawn_blocking(move || storage.get_retained_raw_bundle(&id_owned, now_ms))
+        .await
+    {
+        Ok(Ok(path_opt)) => path_opt,
+        Ok(Err(e)) => {
+            tracing::warn!(bundle_id = %id, "get_retained_raw_bundle error: {e}");
+            None
+        }
+        Err(e) => {
+            tracing::warn!(bundle_id = %id, "get_retained_raw_bundle join error: {e}");
+            None
+        }
+    }
+}
+
+async fn inspect_retained_bundle_detail(
+    state: &AppState,
+    id: &str,
+) -> Result<Option<dtnpm_core::bundle_inspector::BundleDetail>, Box<Response>> {
+    let Some(raw_path) = resolve_retained_raw_bundle_path(state, id).await else {
+        return Ok(None);
+    };
+    match dtnpm_core::bundle_inspector::inspect_raw_bundle_file(
+        &raw_path,
+        id,
+        "Delivered",
+        Some(&state.keystore),
+    )
+    .await
+    {
+        Ok(Some(detail)) => Ok(Some(detail)),
+        Ok(None) => Ok(None),
+        Err(e) => {
+            tracing::error!("inspect_raw_bundle_file error: {e}");
+            Err(Box::new(
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "Failed to inspect retained bundle" })),
+                )
+                    .into_response(),
+            ))
+        }
+    }
+}
+
 /// Handler for `GET /api/v1/bundles` - Lists stored bundles, or a single bundle detail if ?id=... is given.
 pub async fn list_bundles(
     State(state): State<AppState>,
@@ -531,12 +597,28 @@ pub async fn list_bundles(
         )
         .await
         {
-            Ok(Some(detail)) => Json(json!(detail)).into_response(),
-            Ok(None) => (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "Bundle not found" })),
-            )
-                .into_response(),
+            Ok(Some(detail)) => {
+                if detail.storage_name.is_none() || detail.status == "Completed" {
+                    match inspect_retained_bundle_detail(&state, &id).await {
+                        Ok(Some(retained)) => return Json(json!(retained)).into_response(),
+                        Ok(None) => {}
+                        Err(err_resp) => return *err_resp,
+                    }
+                }
+                Json(json!(detail)).into_response()
+            }
+            Ok(None) => match inspect_retained_bundle_detail(&state, &id).await {
+                Ok(Some(retained)) => Json(json!(retained)).into_response(),
+                Ok(None) => (
+                    StatusCode::NOT_FOUND,
+                    Json(json!({
+                        "error": "Bundle not found",
+                        "code": "BUNDLE_NOT_FOUND"
+                    })),
+                )
+                    .into_response(),
+                Err(err_resp) => *err_resp,
+            },
             Err(e) => {
                 tracing::error!("get_bundle_detail error: {e}");
                 (
@@ -610,11 +692,34 @@ pub async fn get_bundle_payload_handler(
             )
             .await
         }
-        Ok(None) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "Bundle or payload not found" })),
-        )
-            .into_response(),
+        Ok(None) => {
+            if let Some(raw_path) = resolve_retained_raw_bundle_path(&state, &id).await {
+                match dtnpm_core::bundle_inspector::get_raw_bundle_payload_location(&raw_path).await
+                {
+                    Ok(Some(loc)) => {
+                        return super::serve_payload_file_slice_with_range(
+                            &loc.path,
+                            loc.offset,
+                            loc.length,
+                            loc.mime_type,
+                            "bundle_payload.bin",
+                            query.download.unwrap_or(false),
+                            &req_headers,
+                        )
+                        .await;
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        tracing::warn!(bundle_id = %id, "get_raw_bundle_payload_location error: {e}");
+                    }
+                }
+            }
+            (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "Bundle or payload not found" })),
+            )
+                .into_response()
+        }
         Err(e) => {
             tracing::error!("get_bundle_payload error: {e}");
             (
@@ -642,10 +747,23 @@ pub async fn delete_bundle_handler(
     let db_path = state.config.storage.effective_db_path();
     let payload_dir = state.config.storage.effective_payload_dir();
 
-    match dtnpm_core::bundle_inspector::delete_bundle_from_storage(&db_path, &payload_dir, &id)
-        .await
-    {
-        Ok(true) => {
+    let bpa_res =
+        dtnpm_core::bundle_inspector::delete_bundle_from_storage(&db_path, &payload_dir, &id).await;
+
+    let storage = state.internal_storage.clone();
+    let id_owned = id.clone();
+    let retained_deleted =
+        tokio::task::spawn_blocking(move || storage.delete_retained_bundle(&id_owned))
+            .await
+            .map_err(|e| anyhow::anyhow!("delete_retained_bundle join error: {e}"))
+            .and_then(|r| r)
+            .unwrap_or_else(|e| {
+                tracing::warn!(bundle_id = %id, "delete_retained_bundle error: {e}");
+                false
+            });
+
+    match bpa_res {
+        Ok(bpa_deleted) if bpa_deleted || retained_deleted => {
             state.service_tracker.broadcast_bundles_update();
             (
                 StatusCode::OK,
@@ -653,16 +771,16 @@ pub async fn delete_bundle_handler(
             )
                 .into_response()
         }
-        Ok(false) => (
+        Ok(_) => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": "Bundle not found" })),
         )
             .into_response(),
         Err(e) => {
-            tracing::error!("get_bundle_payload error: {e}");
+            tracing::error!("delete_bundle_from_storage error: {e}");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": "Failed to retrieve bundle payload" })),
+                Json(json!({ "error": "Failed to delete bundle" })),
             )
                 .into_response()
         }
@@ -975,5 +1093,199 @@ mod tests {
             .unwrap();
         assert_eq!(encoded_size_opus, bytes_opus.len());
         assert_eq!(&bytes_opus[0..4], b"OggS");
+    }
+
+    #[tokio::test]
+    async fn retained_bundle_fallback_serves_full_blocks_and_expires() {
+        use hardy_bpv7::block;
+        use hardy_bpv7::builder::Builder;
+        use hardy_bpv7::creation_timestamp::CreationTimestamp;
+        use hardy_bpv7::eid::Eid;
+
+        let srv = TestServerBuilder::new()
+            .node_id("dtn://stata/")
+            .callsign("STATA")
+            .build()
+            .await
+            .expect("test server");
+
+        let treb = dtnpm_core::mesh_blocks::TrebData {
+            hops: vec![dtnpm_core::mesh_blocks::TrebHopEntry {
+                node_eid: "dtn://relay1/".to_string(),
+                arrival_time_ms: Some(1_700_000_000_000),
+                departure_time_ms: Some(1_700_000_000_050),
+                cla_info: Some("tcpclv4".to_string()),
+            }],
+        };
+
+        let mut builder = Builder::new(
+            "dtn://statb/chat".parse::<Eid>().unwrap(),
+            "dtn://stata/chat".parse::<Eid>().unwrap(),
+        )
+        .with_lifetime(std::time::Duration::from_secs(3600))
+        .with_payload(b"retained chat payload".to_vec().into());
+
+        builder = builder
+            .add_extension_block(block::Type::Unrecognised(
+                dtnpm_core::mesh_blocks::DEFAULT_BLOCK_TYPE_TREB,
+            ))
+            .unwrap()
+            .build(treb.encode_cbor().unwrap().into_vec().into());
+
+        builder = builder
+            .add_extension_block(block::Type::Unrecognised(245))
+            .unwrap()
+            .build(vec![0xDE, 0xAD, 0xBE, 0xEF].into());
+
+        let (bundle, raw_bytes) = builder.build(CreationTimestamp::now()).unwrap();
+        let bundle_id = bundle.primary.id.to_key();
+
+        let now_ms =
+            i64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+                .unwrap_or(0);
+        srv.ctx
+            .internal_storage
+            .retain_raw_bundle(&bundle_id, &raw_bytes, now_ms + 60_000)
+            .unwrap();
+
+        let url = format!("/api/v1/bundles?id={}", urlencoding_simple(&bundle_id));
+        let res = srv.get(&url).await;
+        assert_eq!(res.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let detail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(detail["status"], "Delivered");
+        assert_eq!(detail["payload_preview"], "retained chat payload");
+        assert_eq!(
+            detail["routing_extensions"]["treb"]["hops"][0]["node_eid"],
+            "dtn://relay1/"
+        );
+        let blocks = detail["blocks"].as_array().unwrap();
+        assert!(
+            blocks
+                .iter()
+                .any(|b| b["block_type_code"] == 245 && b["is_known"] == false)
+        );
+
+        // Expired retained bundle returns 404
+        srv.ctx
+            .internal_storage
+            .purge_expired_retained_bundles(now_ms + 120_000)
+            .unwrap();
+        let res_after = srv.get(&url).await;
+        assert_eq!(res_after.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn completed_bpa_tombstone_falls_back_to_retained_bundle() {
+        use hardy_bpv7::block;
+        use hardy_bpv7::builder::Builder;
+        use hardy_bpv7::creation_timestamp::CreationTimestamp;
+        use hardy_bpv7::eid::Eid;
+
+        let srv = TestServerBuilder::new()
+            .node_id("dtn://stata/")
+            .callsign("STATA")
+            .build()
+            .await
+            .expect("test server");
+
+        let treb = dtnpm_core::mesh_blocks::TrebData {
+            hops: vec![dtnpm_core::mesh_blocks::TrebHopEntry {
+                node_eid: "dtn://relay1/".to_string(),
+                arrival_time_ms: Some(1_700_000_000_000),
+                departure_time_ms: Some(1_700_000_000_050),
+                cla_info: Some("tcpclv4".to_string()),
+            }],
+        };
+
+        let mut builder = Builder::new(
+            "dtn://f4jxq-9/chat".parse::<Eid>().unwrap(),
+            "dtn://stata/chat".parse::<Eid>().unwrap(),
+        )
+        .with_lifetime(std::time::Duration::from_secs(3600))
+        .with_payload(b"let us try".to_vec().into());
+
+        builder = builder
+            .add_extension_block(block::Type::Unrecognised(
+                dtnpm_core::mesh_blocks::DEFAULT_BLOCK_TYPE_TREB,
+            ))
+            .unwrap()
+            .build(treb.encode_cbor().unwrap().into_vec().into());
+
+        let (bundle, raw_bytes) = builder.build(CreationTimestamp::now()).unwrap();
+        let bundle_id = bundle.primary.id.to_key();
+
+        // Simulate Hardy BPA Completed tombstone row (bundle = NULL) in BPA SQLite DB
+        let bpa_db_path = srv.ctx.config.storage.effective_db_path();
+        if let Some(parent) = bpa_db_path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let conn = rusqlite::Connection::open(&bpa_db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS bundles (bundle_id BLOB NOT NULL, bundle BLOB, status_code INTEGER)",
+            [],
+        )
+        .unwrap();
+        let id_json = serde_json::to_vec(&bundle.primary.id).unwrap();
+        conn.execute(
+            "INSERT INTO bundles (bundle_id, bundle, status_code) VALUES (?1, NULL, 5)",
+            rusqlite::params![id_json],
+        )
+        .unwrap();
+        drop(conn);
+
+        let now_ms =
+            i64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+                .unwrap_or(0);
+        srv.ctx
+            .internal_storage
+            .retain_raw_bundle(&bundle_id, &raw_bytes, now_ms + 60_000)
+            .unwrap();
+
+        let url = format!("/api/v1/bundles?id={}", urlencoding_simple(&bundle_id));
+        let res = srv.get(&url).await;
+        assert_eq!(res.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let detail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(detail["status"], "Delivered");
+        assert_eq!(detail["payload_preview"], "let us try");
+        assert!(detail["hex_dump"].as_str().is_some());
+        assert!(detail["primary_block"].is_object());
+        assert!(!detail["blocks"].as_array().unwrap().is_empty());
+        assert_eq!(
+            detail["routing_extensions"]["treb"]["hops"][0]["node_eid"],
+            "dtn://relay1/"
+        );
+
+        // DELETE /api/v1/bundles?id=... must also remove retained_bundles so GET returns 404
+        let del_res = srv
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(axum::http::Method::DELETE)
+                    .uri(&url)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(del_res.status(), axum::http::StatusCode::OK);
+        let after_del = srv.get(&url).await;
+        assert_eq!(after_del.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    fn urlencoding_simple(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for b in s.bytes() {
+            match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    out.push(b as char);
+                }
+                _ => out.push_str(&format!("%{b:02X}")),
+            }
+        }
+        out
     }
 }
