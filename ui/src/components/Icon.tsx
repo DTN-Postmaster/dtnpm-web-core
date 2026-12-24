@@ -66,6 +66,9 @@ const ICONS = {
       <path d="M4 2C2.8 3.7 2 5.7 2 8" />
     </>
   ),
+  'bluetooth': (
+    <path d="m7 7 10 10-5 5V2l5 5L7 17" />
+  ),
   'calendar-clock': (
     <>
       <path d="M16 2v3" />

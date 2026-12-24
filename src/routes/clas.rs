@@ -18,7 +18,7 @@ use dtnpm_core::cla_supervisor::{
     ConfigTrustSource, now_epoch_ms, validate_cla_config_dry_run_with_policy,
     validate_cla_config_dry_run_with_sources,
 };
-use dtnpm_core::config::cla::ClaConfig;
+use dtnpm_core::config::cla::{ClaConfig, parse_tcp_probe_addr};
 use dtnpm_core::kiss_hw::KissHardwareRequest;
 
 static PROBE_SEMAPHORE: OnceLock<Semaphore> = OnceLock::new();
@@ -353,10 +353,12 @@ pub struct TcpProbeRequest {
 
 /// Handler for `POST /api/v1/clas/probe/tcp` - Tests TCP reachability to a TNC/modem port.
 pub async fn probe_tcp_handler(Json(req): Json<TcpProbeRequest>) -> Response {
-    let Ok(addr) = req.addr.trim().parse::<SocketAddr>() else {
+    let Some(addr) = parse_tcp_probe_addr(&req.addr) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "reachable": false, "error": "Invalid IP:port SocketAddr" })),
+            Json(
+                json!({ "reachable": false, "error": "Invalid IP:port or localhost:port address" }),
+            ),
         )
             .into_response();
     };

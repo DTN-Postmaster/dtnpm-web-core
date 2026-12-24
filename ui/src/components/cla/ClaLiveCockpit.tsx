@@ -11,6 +11,9 @@ import { formatAgeShort, AtlasHeardItem } from '../AtlasView';
 import {
   extractConfiguredPeers,
   findFallbackStatus,
+  getAliasField,
+  getAprsGatewayEid,
+  normalizeClaEngineType,
   postClaAction,
   resolvePeerTarget,
 } from './claHelpers';
@@ -60,6 +63,10 @@ export function ClaLiveCockpit({
   const cat = liveTelemetry?.cat ?? summary.cat;
   const tnc = liveTelemetry?.tnc ?? summary.tnc;
   const queue = liveTelemetry?.queue ?? summary.queue;
+  const canonicalType = normalizeClaEngineType(summary.cla_type);
+  const isBluetooth = canonicalType === 'cscl-bluetooth';
+  const isAprs = canonicalType === 'aprs-kiss';
+  const rawCfg = summary.config || {};
 
   // Isolated Stale Data Guard (> 3s): triggers re-render only when stale state or stale ageSec changes
   const mountClientMsRef = useRef<number>(Date.now());
@@ -870,11 +877,56 @@ export function ClaLiveCockpit({
         onDismissConnectMessage={onDismissConnectMessage}
         onConnectPeer={handlePeerConnect}
         onPeerAction={handlePeerPauseResume}
+        emptyMessage={
+          isAprs
+            ? `APRS operates via virtual gateway peer ${getAprsGatewayEid(rawCfg)} with explicit outbound destinations and pre-bundle Rego ingress filtering.`
+            : undefined
+        }
       />
 
-      {/* ZONE 2: Adaptive Signal/CAT + Modem/TNC Telemetry */}
+      {/* ZONE 2: Adaptive Signal/CAT (or Bluetooth RFCOMM Link) + Modem/TNC Telemetry */}
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Signal & CAT Card */}
+        {isBluetooth && !capabilities.has_cat_rigctld ? (
+          <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 transition">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
+                <Icon name="bluetooth" size={15} className="text-indigo-600 dark:text-indigo-400" />
+                <span>Bluetooth RFCOMM &amp; Pairing</span>
+              </h3>
+              <span
+                class={`px-2 py-0.5 text-[11px] font-bold rounded border ${
+                  rawCfg['require-authentication'] === false
+                    ? 'bg-amber-50 text-amber-900 border-amber-400 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-600'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700'
+                }`}
+              >
+                {rawCfg['require-authentication'] === false ? 'Auth Disabled' : 'Pairing Required'}
+              </span>
+            </div>
+            <div class="space-y-1.5 text-xs font-mono text-slate-600 dark:text-slate-300">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-500">Adapter:</span>
+                <span>{rawCfg.adapter || 'Default BlueZ adapter'}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-500">Inbound RFCOMM:</span>
+                <span>{rawCfg.listen === false ? 'Disabled (outbound only)' : 'Listening (SDP)'}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-500">Service Name:</span>
+                <span>{rawCfg['service-name'] || 'DtnPostmaster'}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-500">CSCL MRU / ACK:</span>
+                <span>
+                  {rawCfg.cscl?.['local-mru'] ?? 16384} B ·{' '}
+                  {rawCfg.cscl?.['ack-enabled'] === false ? 'ACK off' : 'ACK on'}
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+        /* Signal & CAT Card */
         <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 transition">
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200">
@@ -933,6 +985,7 @@ export function ClaLiveCockpit({
           )}
           </div>
         </div>
+        )}
 
         {/* Modem / TNC State Card */}
         <div
@@ -942,7 +995,11 @@ export function ClaLiveCockpit({
         >
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200">
-              Modem / TNC State ({summary.cla_type.toUpperCase()})
+              {isBluetooth
+                ? `CSCL-02 Transport Telemetry (${summary.cla_type.toUpperCase()})`
+                : isAprs
+                ? `APRS KISS Gateway Telemetry (${summary.cla_type.toUpperCase()})`
+                : `Modem / TNC State (${summary.cla_type.toUpperCase()})`}
             </h3>
             <span class="text-xs font-mono text-slate-500" aria-live="off">
               TX {tnc.tx_frames} | RX {tnc.rx_frames} | Retries {tnc.retries}
@@ -950,6 +1007,43 @@ export function ClaLiveCockpit({
           </div>
 
           <div class="grid grid-cols-2 gap-2 text-xs font-mono" aria-live="off">
+            {isBluetooth && (
+              <>
+                <div>
+                  Max Sessions: <strong>{rawCfg['max-sessions'] ?? 16}</strong>
+                </div>
+                <div>
+                  Connect Timeout: <strong>{rawCfg['connect-timeout'] || '30s'}</strong>
+                </div>
+              </>
+            )}
+            {isAprs && (
+              <>
+                <div>
+                  KISS TCP:{' '}
+                  <strong>
+                    {getAliasField<string>(rawCfg, 'kiss-addr', 'kiss_addr') || '127.0.0.1:8001'}{' '}
+                    (p{getAliasField<number>(rawCfg, 'kiss-port', 'kiss_port') ?? 0})
+                  </strong>
+                </div>
+                <div>
+                  Callsign / Tocall:{' '}
+                  <strong>
+                    {rawCfg.callsign || '--'} / {rawCfg.tocall || 'APZDTN'}
+                  </strong>
+                </div>
+                <div>
+                  Gateway: <strong>{getAprsGatewayEid(rawCfg)}</strong>
+                </div>
+                <div>
+                  SenML:{' '}
+                  <strong>
+                    {getAliasField<string>(rawCfg, 'senml-target-eid', 'senml_target_eid') ||
+                      'Disabled'}
+                  </strong>
+                </div>
+              </>
+            )}
             {tnc.bandwidth_hz != null && (
               <div>
                 BW: <strong>{tnc.bandwidth_hz} Hz</strong>
@@ -1106,6 +1200,8 @@ export function ClaLiveCockpit({
                 <option value="CAT">CAT</option>
                 <option value="LTP">LTP</option>
                 <option value="HQFBP">HQFBP</option>
+                <option value="APRS">APRS</option>
+                <option value="CSCL">CSCL</option>
                 <option value="MODEM">MODEM</option>
               </select>
               <label class="flex items-center gap-1 cursor-pointer">

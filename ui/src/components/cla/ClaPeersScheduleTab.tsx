@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from 'preact/hooks';
 import { Icon } from '../Icon';
 import { ScheduleConfigEditor, ScheduleValue } from './ScheduleConfigEditor';
 import { deriveLtpEngineIdFromEid } from './ltpEngineId';
+import { getAliasField, getAprsGatewayEid } from './claHelpers';
 
 interface ClaPeersScheduleTabProps {
   draft: Record<string, any>;
@@ -21,6 +22,8 @@ export function ClaPeersScheduleTab({
 }: ClaPeersScheduleTabProps) {
   const claType = (draft.type || '').toLowerCase();
   const isFileCla = claType === 'file-cla' || claType === 'file';
+  const isBluetooth = claType === 'cscl-bluetooth' || claType === 'bluetooth';
+  const isAprs = claType === 'aprs-kiss' || claType === 'aprs';
   const peers: any[] = Array.isArray(draft.peers) ? draft.peers : [];
   const filePeersMap: Record<string, string> =
     isFileCla && draft.peers && typeof draft.peers === 'object' && !Array.isArray(draft.peers)
@@ -109,6 +112,9 @@ export function ClaPeersScheduleTab({
     } else if (claType === 'ltp') {
       peerRowIdsRef.current.push(`peer-${nextRowIdRef.current++}`);
       updatePeers([...peers, { 'node-id': '' }]);
+    } else if (isBluetooth) {
+      peerRowIdsRef.current.push(`peer-${nextRowIdRef.current++}`);
+      updatePeers([...peers, { mac: '', enabled: true }]);
     } else {
       peerRowIdsRef.current.push(`peer-${nextRowIdRef.current++}`);
       updatePeers([...peers, { callsign: 'STATB', 'node-id': null, schedule: null }]);
@@ -155,7 +161,61 @@ export function ClaPeersScheduleTab({
         />
       </div>
 
-      {/* Peers Table */}
+      {/* Peers Table or APRS Virtual Gateway Info */}
+      {isAprs ? (
+        <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4">
+          <div class="flex items-center gap-2">
+            <Icon name="radio" size={16} className="text-sky-600 dark:text-sky-400" />
+            <h3 class="text-sm font-bold text-slate-900 dark:text-white">
+              APRS Virtual Gateway Peer &amp; Routing Policy
+            </h3>
+          </div>
+          <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            The <code>aprs-kiss</code> CLA does not maintain a static per-peer table. Instead, it
+            registers a single logical virtual gateway peer (<code>gateway-peer-eid</code>) inside
+            Hardy BPA and controls RF access through <code>explicit-destinations</code> (configured
+            under the <strong>Configuration &amp; Transport</strong> tab) and the pre-bundle{' '}
+            <code>dtn.aprs.ingress</code> OPA/Rego policy.
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700">
+              <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                Virtual Gateway Peer EID
+              </div>
+              <div class="font-mono font-bold text-slate-900 dark:text-white break-all">
+                {getAprsGatewayEid(draft)}
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700">
+              <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                Explicit Destinations
+              </div>
+              <div class="font-mono text-slate-800 dark:text-slate-200">
+                {(() => {
+                  const explicitDests = getAliasField<unknown>(
+                    draft,
+                    'explicit-destinations',
+                    'explicit_destinations',
+                    'routes',
+                  );
+                  return Array.isArray(explicitDests) && explicitDests.length > 0
+                    ? explicitDests.join(', ')
+                    : 'None configured (static RIB routes only)';
+                })()}
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700">
+              <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                Ingress Policy (dtn.aprs.ingress)
+              </div>
+              <div class="font-mono text-slate-800 dark:text-slate-200 break-all">
+                {getAliasField<string>(draft, 'ingress-policy-path', 'ingress_policy_path') ||
+                  'Embedded fail-closed default policy'}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4">
         <div class="flex items-center justify-between">
           <div>
@@ -363,6 +423,93 @@ export function ClaPeersScheduleTab({
                 );
               }
 
+              if (isBluetooth) {
+                const btEnabled = peer.enabled !== false;
+                return (
+                  <div
+                    key={rowKey}
+                    class="grid grid-cols-1 sm:grid-cols-12 gap-3 py-3 first:pt-0 last:pb-0 items-end"
+                  >
+                    <div class="sm:col-span-5">
+                      <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+                        <span>Bluetooth MAC Address</span>
+                        <input
+                          type="text"
+                          disabled={!canManageAdmin}
+                          value={peer.mac || ''}
+                          onInput={(e) => {
+                            const next = [...peers];
+                            next[idx] = {
+                              ...peer,
+                              mac: (e.target as HTMLInputElement).value.trim().toUpperCase(),
+                            };
+                            updatePeers(next);
+                          }}
+                          placeholder="04:29:2E:CF:DF:B4"
+                          class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal uppercase rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
+                        />
+                      </label>
+                    </div>
+                    <div class="sm:col-span-5">
+                      <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+                        <span>BPv7 Node ID (optional)</span>
+                        <input
+                          type="text"
+                          disabled={!canManageAdmin}
+                          value={peer['node-id'] || peer.node_id || ''}
+                          onInput={(e) => {
+                            const val = (e.target as HTMLInputElement).value.trim();
+                            const updated: Record<string, any> = { ...peer };
+                            delete updated.node_id;
+                            if (val) {
+                              updated['node-id'] = val;
+                            } else {
+                              delete updated['node-id'];
+                            }
+                            const next = [...peers];
+                            next[idx] = updated;
+                            updatePeers(next);
+                          }}
+                          placeholder="dtn://phone/"
+                          class="mt-1 w-full px-3 py-1.5 text-xs font-mono font-normal rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
+                        />
+                      </label>
+                    </div>
+                    <div class="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2 pb-1">
+                      <label
+                        class={`inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 ${
+                          !canManageAdmin ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!canManageAdmin}
+                          checked={btEnabled}
+                          onChange={(e) => {
+                            const next = [...peers];
+                            next[idx] = {
+                              ...peer,
+                              enabled: (e.target as HTMLInputElement).checked,
+                            };
+                            updatePeers(next);
+                          }}
+                        />
+                        <span>Enabled</span>
+                      </label>
+                      {canManageAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePeer(idx)}
+                          class="px-2 py-1 text-xs font-semibold rounded-lg text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
               // Mercury ARQ or HQFBP peer
               const callsign = (peer.callsign || '').toUpperCase();
               const derivedNodeId = callsign
@@ -461,6 +608,7 @@ export function ClaPeersScheduleTab({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

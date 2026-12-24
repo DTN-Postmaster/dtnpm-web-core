@@ -365,3 +365,180 @@ async fn test_open_window_duration_bounds_and_process_policy_on_update() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(bad_json["error"], "Validation failed");
 }
+
+#[tokio::test]
+async fn test_bluetooth_and_aprs_cla_api_crud_validation_peer_toggle_and_probe() {
+    let server = TestServerBuilder::new().build().await.unwrap();
+
+    // 1. Dry-run validate cscl-bluetooth and aprs-kiss
+    let (status, bt_val) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/validate",
+                json!({
+                    "config": {
+                        "name": "bt-mobile",
+                        "type": "cscl-bluetooth",
+                        "adapter": "hci0",
+                        "spp-uuid": "00001101-0000-1000-8000-00805f9b34fb",
+                        "aliases": ["mobile"],
+                        "cscl": {
+                            "local-mru": 16384,
+                            "ack-rto": "15s"
+                        },
+                        "peers": [
+                            { "mac": "04:29:2e:cf:df:b4", "node-id": "dtn://phone/", "enabled": true }
+                        ]
+                    }
+                }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bt_val["valid"], true);
+    assert_eq!(bt_val["effective_aliases"], json!(["BLUETOOTH", "MOBILE"]));
+
+    let (status, aprs_val) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/validate",
+                json!({
+                    "config": {
+                        "name": "aprs-2m",
+                        "type": "aprs-kiss",
+                        "callsign": "F4JXQ-10",
+                        "kiss-addr": "127.0.0.1:8001",
+                        "kiss-port": 0,
+                        "aliases": ["2m"],
+                        "local-callsigns": ["F4JXQ"],
+                        "local-target-eid": "dtn://f4jxq/chat",
+                        "senml-target-eid": "dtn://f4jxq/senml",
+                        "tx-path": ["WIDE1-1", "WIDE2-1"],
+                        "explicit-destinations": ["F4ABC-7", "dtn://k2stat/**"]
+                    }
+                }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(aprs_val["valid"], true);
+    assert_eq!(aprs_val["effective_aliases"], json!(["2M", "APRS"]));
+
+    // 2. Create both CLAs via POST /api/v1/clas
+    let (status, _) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas",
+                json!({
+                    "config": {
+                        "name": "bt-mobile",
+                        "type": "cscl-bluetooth",
+                        "adapter": "hci0",
+                        "cscl": { "local-mru": 16384 },
+                        "peers": [
+                            { "mac": "04:29:2e:cf:df:b4", "node-id": "dtn://phone/", "enabled": true }
+                        ]
+                    },
+                    "persist": false
+                }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, _) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas",
+                json!({
+                    "config": {
+                        "name": "aprs-2m",
+                        "type": "aprs-kiss",
+                        "callsign": "F4JXQ-10",
+                        "kiss-addr": "127.0.0.1:8001",
+                        "tx-path": ["WIDE1-1"]
+                    },
+                    "persist": false
+                }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // 3. Detail checks (capabilities.is_rf, peers, effective_aliases)
+    let (status, bt_detail) = read_json(server.get("/api/v1/clas/bt-mobile").await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bt_detail["capabilities"]["is_rf"], false);
+    assert_eq!(
+        bt_detail["summary"]["effective_aliases"],
+        json!(["BLUETOOTH"])
+    );
+    assert_eq!(bt_detail["summary"]["peers"][0]["id"], "04:29:2E:CF:DF:B4");
+    assert_eq!(bt_detail["summary"]["peers"][0]["enabled"], true);
+
+    let (status, aprs_detail) = read_json(server.get("/api/v1/clas/aprs-2m").await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(aprs_detail["capabilities"]["is_rf"], true);
+    assert_eq!(aprs_detail["summary"]["effective_aliases"], json!(["APRS"]));
+
+    // 4. Disable & re-enable Bluetooth peer via URL-encoded MAC path parameter
+    let (status, _) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/bt-mobile/peers/04%3A29%3A2E%3ACF%3ADF%3AB4/disable",
+                json!({}),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, peers_after_dis) =
+        read_json(server.get("/api/v1/clas/bt-mobile/peers").await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(peers_after_dis["peers"][0]["enabled"], false);
+
+    let (status, _) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/bt-mobile/peers/04%3A29%3A2E%3ACF%3ADF%3AB4/enable",
+                json!({}),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 5. TCP probe supports both IP:port and localhost:port (e.g. Direwolf kiss-addr)
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (status, probe_localhost) = read_json(
+        server
+            .post_json(
+                "/api/v1/clas/probe/tcp",
+                json!({ "addr": format!("localhost:{port}") }),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(probe_localhost["reachable"], true);
+    drop(listener);
+
+    // Reject port 0 cleanly
+    let (status, probe_zero) = read_json(
+        server
+            .post_json("/api/v1/clas/probe/tcp", json!({ "addr": "127.0.0.1:0" }))
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        probe_zero["error"],
+        "Invalid IP:port or localhost:port address"
+    );
+}

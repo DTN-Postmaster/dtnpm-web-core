@@ -27,6 +27,7 @@ export interface ClaPeerConnectivityListProps {
   onDismissConnectMessage?: () => void;
   onConnectPeer?: (peerTarget: string) => void | Promise<void>;
   onPeerAction?: (peerTarget: string, action: 'pause' | 'resume') => void | Promise<void>;
+  emptyMessage?: string;
 }
 
 interface MergedPeerRow {
@@ -104,6 +105,7 @@ export function ClaPeerConnectivityList({
   onDismissConnectMessage,
   onConnectPeer,
   onPeerAction,
+  emptyMessage,
 }: ClaPeerConnectivityListProps) {
   const merged: MergedPeerRow[] = [];
   const seenTargets = new Set<string>();
@@ -273,7 +275,14 @@ export function ClaPeerConnectivityList({
 
       {merged.length === 0 ? (
         <p class="text-xs text-slate-500 dark:text-slate-400">
-          No peers configured on this CLA. Use <strong>Open Contact Now</strong> to dial an ad-hoc peer, or add peers under <strong>Peers &amp; Schedule</strong>.
+          {emptyMessage ? (
+            emptyMessage
+          ) : (
+            <>
+              No peers configured on this CLA. Use <strong>Open Contact Now</strong> to dial an
+              ad-hoc peer, or add peers under <strong>Peers &amp; Schedule</strong>.
+            </>
+          )}
         </p>
       ) : (
         <div class={`divide-y divide-slate-200/80 dark:divide-slate-700/80 ${stale ? 'grayscale opacity-50' : ''}`}>
