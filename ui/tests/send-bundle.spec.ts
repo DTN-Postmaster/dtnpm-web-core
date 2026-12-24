@@ -227,4 +227,61 @@ test.describe('Send Bundle View', () => {
     await expect(page.getByText('Transmission Failed')).toBeVisible();
     await expect(page.getByText('Endpoint ID scheme not supported by routing table')).toBeVisible();
   });
+
+  test('hides voice codec selector when backend capabilities do not report codec2 or opus', async ({ page }) => {
+    await page.route('**/api/capabilities', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          modules: [],
+          voice: {
+            ffmpeg_available: false,
+            opus_transcode: false,
+            codec2: false,
+            codec2_modes: [],
+            opus_bitrates_kbps: [],
+          },
+        }),
+      });
+    });
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Send Bundle' }).click();
+    await page.getByRole('button', { name: 'Voice Note / Audio' }).click();
+
+    await expect(page.getByTestId('voice-codec-selector')).toHaveCount(0);
+    await expect(page.getByText('Opus voice note (Ogg container)')).toBeVisible();
+  });
+
+  test('shows gated Codec 2 and Opus VoIP selector when backend supports them', async ({ page }) => {
+    await page.route('**/api/capabilities', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          modules: [],
+          voice: {
+            ffmpeg_available: true,
+            opus_transcode: true,
+            codec2: true,
+            codec2_modes: ['700C', '1200', '1300', '1600', '2400', '3200'],
+            opus_bitrates_kbps: [6, 12, 24],
+          },
+        }),
+      });
+    });
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Send Bundle' }).click();
+    await page.getByRole('button', { name: 'Voice Note / Audio' }).click();
+
+    await expect(page.getByTestId('voice-codec-selector')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Opus (Standard)' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Opus VoIP (Low Bitrate)' })).toBeVisible();
+    await page.getByRole('button', { name: 'Codec 2 (HF / Mercury ARQ)' }).click();
+    await expect(page.getByRole('button', { name: '700C bps' })).toBeVisible();
+    await page.getByRole('button', { name: '700C bps' }).click();
+    await expect(page.getByText('Codec 2 .c2 (700C bps) encoded on backend')).toBeVisible();
+  });
 });

@@ -346,5 +346,7 @@ test.describe('sanitizeAudioMimeType helper', () => {
     expect(sanitizeAudioMimeType('video/webm')).toBeNull();
     expect(sanitizeAudioMimeType('application/octet-stream')).toBeNull();
     expect(sanitizeAudioMimeType('audio/wav" onclick="alert(1)')).toBeNull();
+    expect(sanitizeAudioMimeType('audio/codec2')).toBeNull();
+    expect(sanitizeAudioMimeType('audio/x-codec2')).toBeNull();
   });
 });

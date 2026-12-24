@@ -1,11 +1,13 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon } from './Icon';
+import { VoiceCapabilities } from '../utils/audio';
 
 interface SendBundleViewProps {
   stationNodeId?: string;
   stationCallsign?: string;
   defaultDestination?: string;
+  voiceCapabilities?: VoiceCapabilities;
 }
 
 interface SendResult {
@@ -16,6 +18,9 @@ interface SendResult {
   payload_size: number;
   lifetime_secs: number;
 }
+
+const DEFAULT_OPUS_BITRATES = [6, 12, 24];
+const DEFAULT_CODEC2_MODES = ['700C', '1200', '1300', '1600', '2400', '3200'];
 
 export function computeDefaultFilesSource(nodeId?: string, callsign?: string): string {
   if (callsign && callsign.trim()) {
@@ -41,6 +46,7 @@ export function SendBundleView({
   stationNodeId,
   stationCallsign,
   defaultDestination,
+  voiceCapabilities,
 }: SendBundleViewProps) {
   const defaultSource = computeDefaultFilesSource(stationNodeId, stationCallsign);
   const [source, setSource] = useState(defaultSource);
@@ -80,6 +86,43 @@ export function SendBundleView({
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
 
+  const supportsOpusTranscode = Boolean(voiceCapabilities?.opus_transcode);
+  const supportsCodec2 = Boolean(voiceCapabilities?.codec2);
+  const hasCodecSelector = supportsOpusTranscode || supportsCodec2;
+  const opusBitrates = voiceCapabilities?.opus_bitrates_kbps?.length
+    ? voiceCapabilities.opus_bitrates_kbps
+    : DEFAULT_OPUS_BITRATES;
+  const codec2Modes = voiceCapabilities?.codec2_modes?.length
+    ? voiceCapabilities.codec2_modes
+    : DEFAULT_CODEC2_MODES;
+
+  const [voiceCodec, setVoiceCodec] = useState<'default' | 'opus' | 'codec2'>('default');
+  const [opusBitrateKbps, setOpusBitrateKbps] = useState<number>(12);
+  const [codec2Mode, setCodec2Mode] = useState<string>('1200');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [encodedPreviewSize, setEncodedPreviewSize] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (voiceCodec === 'codec2' && !supportsCodec2) {
+      setVoiceCodec('default');
+    } else if (voiceCodec === 'opus' && !supportsOpusTranscode) {
+      setVoiceCodec('default');
+    }
+  }, [supportsCodec2, supportsOpusTranscode, voiceCodec]);
+
+  useEffect(() => {
+    if (opusBitrates.length > 0 && !opusBitrates.includes(opusBitrateKbps)) {
+      setOpusBitrateKbps(opusBitrates.includes(12) ? 12 : opusBitrates[0]);
+    }
+  }, [opusBitrates, opusBitrateKbps]);
+
+  useEffect(() => {
+    if (codec2Modes.length > 0 && !codec2Modes.includes(codec2Mode)) {
+      setCodec2Mode(codec2Modes.includes('1200') ? '1200' : codec2Modes[0]);
+    }
+  }, [codec2Modes, codec2Mode]);
+
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -93,12 +136,74 @@ export function SendBundleView({
     };
   }, []);
 
-  // Revoke object URL when replaced or unmounted
+  // Generate post-encoding audio preview whenever recording or codec selection changes
   useEffect(() => {
+    if (!recordedBlob) {
+      setAudioUrl(null);
+      setEncodedPreviewSize(null);
+      setPreviewError(null);
+      setPreviewLoading(false);
+      return;
+    }
+
+    if (!hasCodecSelector || voiceCodec === 'default') {
+      const rawUrl = URL.createObjectURL(recordedBlob);
+      setAudioUrl(rawUrl);
+      setEncodedPreviewSize(null);
+      setPreviewError(null);
+      setPreviewLoading(false);
+      return () => {
+        URL.revokeObjectURL(rawUrl);
+      };
+    }
+
+    const controller = new AbortController();
+    let activeObjectUrl: string | null = null;
+
+    setPreviewLoading(true);
+    setPreviewError(null);
+
+    const ext = recordedBlob.type.includes('ogg') ? 'ogg' : 'webm';
+    const formData = new FormData();
+    formData.append('file', recordedBlob, `preview.${ext}`);
+    formData.append('voice_codec', voiceCodec);
+    formData.append('voice_mode', voiceCodec === 'codec2' ? codec2Mode : String(opusBitrateKbps));
+
+    fetch('/api/v1/bundles/voice-preview', {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          throw new Error(text || `Preview failed (${res.status})`);
+        }
+        const sizeHeader = res.headers.get('X-Encoded-Size');
+        const parsedSize = sizeHeader ? Number(sizeHeader) : NaN;
+        const previewBlob = await res.blob();
+        if (controller.signal.aborted) return;
+        activeObjectUrl = URL.createObjectURL(previewBlob);
+        setAudioUrl(activeObjectUrl);
+        setEncodedPreviewSize(Number.isFinite(parsedSize) && parsedSize > 0 ? parsedSize : null);
+        setPreviewLoading(false);
+      })
+      .catch((err: any) => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        activeObjectUrl = URL.createObjectURL(recordedBlob);
+        setAudioUrl(activeObjectUrl);
+        setEncodedPreviewSize(null);
+        setPreviewError('Encoded preview unavailable; playing raw capture');
+        setPreviewLoading(false);
+      });
+
     return () => {
-      if (audioUrl) URL.revokeObjectURL(audioUrl);
+      controller.abort();
+      if (activeObjectUrl) {
+        URL.revokeObjectURL(activeObjectUrl);
+      }
     };
-  }, [audioUrl]);
+  }, [recordedBlob, voiceCodec, opusBitrateKbps, codec2Mode, hasCodecSelector]);
 
   const startRecording = async () => {
     try {
@@ -137,11 +242,6 @@ export function SendBundleView({
         const effectiveMime = recorder.mimeType || mimeType || 'audio/ogg';
         const blob = new Blob(audioChunksRef.current, { type: effectiveMime });
         setRecordedBlob(blob);
-        if (audioUrl) {
-          URL.revokeObjectURL(audioUrl);
-        }
-        const url = URL.createObjectURL(blob);
-        setAudioUrl(url);
         if (streamRef.current) {
           streamRef.current.getTracks().forEach((track) => track.stop());
           streamRef.current = null;
@@ -304,6 +404,13 @@ export function SendBundleView({
         }
         if (statusReports) {
           formData.append('status_reports', 'true');
+        }
+        if (mode === 'voice' && hasCodecSelector && voiceCodec !== 'default') {
+          formData.append('voice_codec', voiceCodec);
+          formData.append(
+            'voice_mode',
+            voiceCodec === 'codec2' ? codec2Mode : String(opusBitrateKbps)
+          );
         }
         if (multipartFile.filename) {
           formData.append('file', multipartFile.blob, multipartFile.filename);
@@ -679,8 +786,108 @@ export function SendBundleView({
           ) : (
             <div>
               <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                Voice Note (Opus Audio)
+                {hasCodecSelector ? 'Voice Note (Audio)' : 'Voice Note (Opus Audio)'}
               </label>
+
+              {hasCodecSelector && (
+                <div
+                  class="mb-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-3"
+                  data-testid="voice-codec-selector"
+                >
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-semibold text-slate-600 dark:text-slate-300 mr-1">
+                      Codec:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceCodec('default')}
+                      aria-pressed={voiceCodec === 'default'}
+                      class={`min-h-[48px] px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+                        voiceCodec === 'default'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-emerald-500'
+                      }`}
+                    >
+                      Opus (Standard)
+                    </button>
+                    {supportsOpusTranscode && (
+                      <button
+                        type="button"
+                        onClick={() => setVoiceCodec('opus')}
+                        aria-pressed={voiceCodec === 'opus'}
+                        class={`min-h-[48px] px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+                          voiceCodec === 'opus'
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-emerald-500'
+                        }`}
+                      >
+                        Opus VoIP (Low Bitrate)
+                      </button>
+                    )}
+                    {supportsCodec2 && (
+                      <button
+                        type="button"
+                        onClick={() => setVoiceCodec('codec2')}
+                        aria-pressed={voiceCodec === 'codec2'}
+                        class={`min-h-[48px] px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+                          voiceCodec === 'codec2'
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-emerald-500'
+                        }`}
+                      >
+                        Codec 2 (HF / Mercury ARQ)
+                      </button>
+                    )}
+                  </div>
+
+                  {voiceCodec === 'codec2' && supportsCodec2 ? (
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-xs text-slate-500 dark:text-slate-400 mr-1">
+                        Bitrate:
+                      </span>
+                      {codec2Modes.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setCodec2Mode(m)}
+                          aria-pressed={codec2Mode === m}
+                          class={`min-h-[48px] px-3 py-1.5 rounded-lg text-xs font-mono font-semibold border transition ${
+                            codec2Mode === m
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-500'
+                              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:border-emerald-500'
+                          }`}
+                        >
+                          {m} bps
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    voiceCodec === 'opus' &&
+                    supportsOpusTranscode && (
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs text-slate-500 dark:text-slate-400 mr-1">
+                          Bitrate:
+                        </span>
+                        {opusBitrates.map((kbps) => (
+                          <button
+                            key={kbps}
+                            type="button"
+                            onClick={() => setOpusBitrateKbps(kbps)}
+                            aria-pressed={opusBitrateKbps === kbps}
+                            class={`min-h-[48px] px-3 py-1.5 rounded-lg text-xs font-mono font-semibold border transition ${
+                              opusBitrateKbps === kbps
+                                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-500'
+                                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:border-emerald-500'
+                            }`}
+                          >
+                            {kbps} kbps
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
 
               {recordingError && (
                 <div class="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs text-amber-700 dark:text-amber-300 flex items-center space-x-2">
@@ -724,18 +931,48 @@ export function SendBundleView({
                       </button>
                     </div>
                   </div>
-                ) : recordedBlob && audioUrl ? (
+                ) : recordedBlob ? (
                   /* Recorded Audio Preview State */
                   <div class="flex flex-col items-center space-y-4">
                     <div class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
                       <Icon name="check" size={14} />
-                      <span>Audio Captured</span>
+                      <span>
+                        {previewLoading
+                          ? 'Encoding Preview...'
+                          : hasCodecSelector && voiceCodec !== 'default' && encodedPreviewSize !== null
+                            ? 'Encoded Audio Preview'
+                            : 'Audio Captured'}
+                      </span>
                     </div>
 
-                    <audio controls src={audioUrl} class="w-full max-w-md" />
+                    {audioUrl ? (
+                      <audio key={audioUrl} controls src={audioUrl} class="w-full max-w-md" />
+                    ) : (
+                      <div class="text-xs text-slate-500 dark:text-slate-400 py-3">
+                        Generating encoded audio preview...
+                      </div>
+                    )}
+
+                    {previewError && (
+                      <div class="text-xs text-amber-600 dark:text-amber-400">
+                        {previewError}
+                      </div>
+                    )}
 
                     <div class="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                      {(recordedBlob.size / 1024).toFixed(1)} KB · {formatRecordingTime(recordingDuration)} · {recordedBlob.type.includes('ogg') ? 'audio/ogg (Opus)' : 'audio/webm (Remuxed to Ogg on dispatch)'}
+                      {encodedPreviewSize !== null
+                        ? `${(encodedPreviewSize / 1024).toFixed(1)} KB encoded`
+                        : `${(recordedBlob.size / 1024).toFixed(1)} KB raw`}{' '}
+                      · {formatRecordingTime(recordingDuration)} ·{' '}
+                      {hasCodecSelector && voiceCodec === 'codec2'
+                        ? encodedPreviewSize !== null
+                          ? `Codec 2 (${codec2Mode} bps)`
+                          : `Codec 2 (${codec2Mode} bps, ~${(((recordingDuration * (parseInt(codec2Mode, 10) || 1200)) / 8 + 7) / 1024).toFixed(1)} KB on dispatch)`
+                        : hasCodecSelector && voiceCodec === 'opus'
+                          ? `Opus VoIP (${opusBitrateKbps} kbps + DTX)`
+                          : recordedBlob.type.includes('ogg')
+                            ? 'audio/ogg (Opus Standard)'
+                            : 'audio/webm (Remuxed to Ogg on dispatch)'}
                     </div>
 
                     <button
@@ -760,7 +997,11 @@ export function SendBundleView({
                       <span>Start Voice Recording</span>
                     </button>
                     <span class="text-xs text-slate-400 mt-2">
-                      Opus voice note (Ogg container)
+                      {hasCodecSelector && voiceCodec === 'codec2'
+                        ? `Codec 2 .c2 (${codec2Mode} bps) encoded on backend`
+                        : hasCodecSelector && voiceCodec === 'opus'
+                          ? `Opus VoIP (${opusBitrateKbps} kbps, Ogg container)`
+                          : 'Opus voice note (Ogg container)'}
                     </span>
                   </div>
                 )}

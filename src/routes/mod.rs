@@ -136,6 +136,9 @@ fn refine_ogg_opus_mime(raw_mime: &str, head: &[u8], total_len: u64) -> String {
 }
 
 /// Serves a byte payload with support for Content-Type, Content-Disposition, and HTTP Range requests (RFC 9110).
+///
+/// Note: Callers serving Codec 2 (`.c2`) payloads inline (`!is_download`) should decode them
+/// to WAV via [`crate::audio::decode_codec2_to_wav`] beforehand.
 pub fn serve_payload_with_range(
     bytes: Bytes,
     raw_mime: &str,
@@ -199,10 +202,18 @@ pub async fn serve_payload_file_slice_with_range(
         }
     };
 
-    // Check Ogg Opus header from first 64 bytes of the slice using the same handle
+    // Probe first 64 bytes of the slice for Ogg Opus MIME refinement or Codec 2 on-the-fly WAV decode
     let mut mime_type = raw_mime.to_string();
-    if (mime_type == "audio/ogg" || mime_type == "audio/opus" || mime_type.is_empty())
-        && total_len >= 36
+    let needs_head_probe = total_len >= 7
+        && ((!is_download
+            && total_len <= crate::audio::MAX_FFMPEG_INPUT_BYTES as u64
+            && (crate::audio::is_codec2_payload(raw_mime, &[])
+                || mime_type.is_empty()
+                || mime_type == "application/octet-stream"))
+            || ((mime_type == "audio/ogg" || mime_type == "audio/opus" || mime_type.is_empty())
+                && total_len >= 36));
+
+    if needs_head_probe
         && file
             .seek(std::io::SeekFrom::Start(slice_offset))
             .await
@@ -210,6 +221,27 @@ pub async fn serve_payload_file_slice_with_range(
     {
         let mut head = [0u8; 64];
         if let Ok(n) = file.read(&mut head).await {
+            if !is_download
+                && total_len <= crate::audio::MAX_FFMPEG_INPUT_BYTES as u64
+                && crate::audio::is_codec2_payload(raw_mime, &head[..n])
+                && file
+                    .seek(std::io::SeekFrom::Start(slice_offset))
+                    .await
+                    .is_ok()
+            {
+                let mut raw_bytes = vec![0u8; total_len as usize];
+                if file.read_exact(&mut raw_bytes).await.is_ok()
+                    && let Some(wav_bytes) = crate::audio::decode_codec2_to_wav(&raw_bytes).await
+                {
+                    return serve_payload_with_range(
+                        Bytes::from(wav_bytes),
+                        "audio/wav",
+                        filename,
+                        false,
+                        req_headers,
+                    );
+                }
+            }
             mime_type = refine_ogg_opus_mime(raw_mime, &head[..n], total_len);
         }
     }

@@ -1,3 +1,19 @@
+export interface VoiceCapabilities {
+  ffmpeg_available: boolean;
+  opus_transcode: boolean;
+  codec2: boolean;
+  codec2_modes: string[];
+  opus_bitrates_kbps: number[];
+}
+
+export const EMPTY_VOICE_CAPABILITIES: VoiceCapabilities = {
+  ffmpeg_available: false,
+  opus_transcode: false,
+  codec2: false,
+  codec2_modes: [],
+  opus_bitrates_kbps: [],
+};
+
 const AUDIO_ESSENCE_RE = /^audio\/[a-z0-9][a-z0-9._+-]{0,126}$/;
 const CODEC_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MAX_CODEC_TOKENS = 4;
@@ -45,6 +61,10 @@ export function sanitizeAudioMimeType(mimeType: string | null | undefined): stri
 
   const parts = splitMimeParameters(mimeType);
   const essence = parts[0].trim().toLowerCase();
+  if (essence === 'audio/codec2' || essence === 'audio/x-codec2') {
+    // Browsers cannot decode raw .c2 natively; omit <source type> so <audio> fetches the WAV stream.
+    return null;
+  }
   if (!AUDIO_ESSENCE_RE.test(essence)) {
     return null;
   }

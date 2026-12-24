@@ -11,7 +11,7 @@ import { ChatView, ChatMessage } from '@dtnpm/mod-chat-ui';
 import { FilesView } from '@dtnpm/mod-files-ui';
 import { SenmlView } from '@dtnpm/mod-senml-ui';
 import { LogRecord } from './components/LogsView';
-import { playChime } from './utils/audio';
+import { playChime, VoiceCapabilities, EMPTY_VOICE_CAPABILITIES } from './utils/audio';
 import {
   buildChatNotificationPayload,
   getNotificationPermission,
@@ -103,6 +103,7 @@ export function App() {
   const [sseReconnectTick, setSseReconnectTick] = useState(0);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(initialNav.fileId);
   const [sendDestination, setSendDestination] = useState<string | null>(initialNav.destination);
+  const [voiceCapabilities, setVoiceCapabilities] = useState<VoiceCapabilities>(EMPTY_VOICE_CAPABILITIES);
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     return (
@@ -294,6 +295,17 @@ export function App() {
       const res = await fetch('/api/capabilities');
       if (!res.ok) return ['chat', 'files', 'senml'];
       const data = await res.json();
+      if (data?.voice && typeof data.voice === 'object') {
+        setVoiceCapabilities({
+          ffmpeg_available: Boolean(data.voice.ffmpeg_available),
+          opus_transcode: Boolean(data.voice.opus_transcode),
+          codec2: Boolean(data.voice.codec2),
+          codec2_modes: Array.isArray(data.voice.codec2_modes) ? data.voice.codec2_modes : [],
+          opus_bitrates_kbps: Array.isArray(data.voice.opus_bitrates_kbps)
+            ? data.voice.opus_bitrates_kbps
+            : [],
+        });
+      }
       if (Array.isArray(data?.modules)) {
         const ids = data.modules
           .map((m: any) => (typeof m === 'string' ? m : m?.id))
@@ -735,6 +747,7 @@ export function App() {
             stationNodeId={config?.node_id}
             stationCallsign={config?.callsign || undefined}
             defaultDestination={sendDestination || undefined}
+            voiceCapabilities={voiceCapabilities}
           />
         )}
       </main>
