@@ -31,69 +31,7 @@ pub struct SendBundleJsonRequest {
     pub status_reports: bool,
 }
 
-const MAX_FFMPEG_INPUT_BYTES: usize = 16 * 1024 * 1024;
-const FFMPEG_TIMEOUT_SECS: u64 = 10;
-static FFMPEG_SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-
-/// If the payload is a WebM audio stream, attempts to remux it to Ogg Opus using ffmpeg if available.
-/// Bounded by concurrency (2 permits), maximum input size (16 MiB), and a 10-second execution timeout.
-pub async fn maybe_remux_webm_to_ogg(payload: Vec<u8>) -> Vec<u8> {
-    // Matroska / WebM signature: 0x1A 0x45 0xDF 0xA3
-    if payload.len() >= 4
-        && &payload[0..4] == b"\x1A\x45\xDF\xA3"
-        && payload.len() <= MAX_FFMPEG_INPUT_BYTES
-    {
-        let Ok(_permit) = FFMPEG_SEMAPHORE.acquire().await else {
-            return payload;
-        };
-
-        let remux_fut = async {
-            use std::process::Stdio;
-            use tokio::io::AsyncWriteExt;
-
-            let mut child = match tokio::process::Command::new("ffmpeg")
-                .args([
-                    "-y", "-v", "error", "-i", "pipe:0", "-c:a", "copy", "-f", "ogg", "pipe:1",
-                ])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .kill_on_drop(true)
-                .spawn()
-            {
-                Ok(c) => c,
-                Err(_) => return None,
-            };
-
-            if let Some(mut stdin) = child.stdin.take() {
-                let bytes = payload.clone();
-                tokio::spawn(async move {
-                    let _ = stdin.write_all(&bytes).await;
-                    let _ = stdin.shutdown().await;
-                });
-            }
-
-            match child.wait_with_output().await {
-                Ok(output) if output.status.success() && !output.stdout.is_empty() => {
-                    Some(output.stdout)
-                }
-                _ => None,
-            }
-        };
-
-        match tokio::time::timeout(
-            std::time::Duration::from_secs(FFMPEG_TIMEOUT_SECS),
-            remux_fut,
-        )
-        .await
-        {
-            Ok(Some(remuxed)) => remuxed,
-            _ => payload,
-        }
-    } else {
-        payload
-    }
-}
+pub use crate::audio::maybe_remux_webm_to_ogg;
 
 struct BundleInjectionParams {
     destination_str: String,
@@ -103,6 +41,8 @@ struct BundleInjectionParams {
     aprs_path: Option<String>,
     spray_quota: Option<u32>,
     status_reports: bool,
+    voice_codec: Option<String>,
+    voice_mode: Option<String>,
     payload_bytes: Vec<u8>,
 }
 
@@ -118,9 +58,10 @@ async fn build_and_inject_bundle(
         aprs_path,
         spray_quota,
         status_reports,
+        voice_codec,
+        voice_mode,
         payload_bytes,
     } = params;
-    let payload_bytes = maybe_remux_webm_to_ogg(payload_bytes).await;
     if destination_str.trim().is_empty() {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -161,6 +102,21 @@ async fn build_and_inject_bundle(
                 format!("Invalid station files endpoint '{norm_src}': {e}"),
             )
         })?
+    };
+
+    let voice_encoding = crate::audio::parse_voice_encoding(
+        voice_codec.as_deref(),
+        voice_mode.as_deref(),
+        &state.voice_capabilities,
+    )
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    let payload_bytes = if let Some(encoding) = voice_encoding {
+        crate::audio::transcode_voice_payload(payload_bytes, encoding)
+            .await
+            .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))?
+    } else {
+        maybe_remux_webm_to_ogg(payload_bytes).await
     };
 
     let lifetime = std::time::Duration::from_secs(lifetime_secs.unwrap_or(3600));
@@ -265,6 +221,70 @@ async fn build_and_inject_bundle(
     }))
 }
 
+struct VoiceMultipartFields {
+    payload_bytes: Option<Vec<u8>>,
+    voice_codec: Option<String>,
+    voice_mode: Option<String>,
+}
+
+async fn read_voice_multipart(
+    mut multipart: Multipart,
+    mut on_extra_field: impl FnMut(&str, String, &str) -> Result<(), String>,
+) -> Result<VoiceMultipartFields, (StatusCode, String)> {
+    let mut voice_codec: Option<String> = None;
+    let mut voice_mode: Option<String> = None;
+    let mut payload_bytes: Option<Vec<u8>> = None;
+
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(e) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("Multipart read error: {e}"),
+                ));
+            }
+        };
+        let name = field.name().unwrap_or("").to_string();
+        if matches!(name.as_str(), "payload" | "file") {
+            let bytes = field.bytes().await.map_err(|e| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("Failed to read payload bytes: {e}"),
+                )
+            })?;
+            payload_bytes = Some(bytes.to_vec());
+            continue;
+        }
+
+        let text = field.text().await.map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("Invalid field '{name}': {e}"),
+            )
+        })?;
+        let trimmed = text.trim();
+        match name.as_str() {
+            "voice_codec" if !trimmed.is_empty() => voice_codec = Some(trimmed.to_string()),
+            "voice_mode" if !trimmed.is_empty() => voice_mode = Some(trimmed.to_string()),
+            "voice_bitrate" if !trimmed.is_empty() && voice_mode.is_none() => {
+                voice_mode = Some(trimmed.to_string());
+            }
+            _ => {
+                on_extra_field(name.as_str(), text.clone(), trimmed)
+                    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+            }
+        }
+    }
+
+    Ok(VoiceMultipartFields {
+        payload_bytes,
+        voice_codec,
+        voice_mode,
+    })
+}
+
 /// Handler for `POST /api/v1/bundles` supporting both JSON and multipart/form-data.
 pub async fn send_bundle(State(state): State<AppState>, request: Request) -> impl IntoResponse {
     let content_type = request
@@ -275,7 +295,7 @@ pub async fn send_bundle(State(state): State<AppState>, request: Request) -> imp
         .to_string();
 
     let params = if content_type.starts_with("multipart/form-data") {
-        let mut multipart = match Multipart::from_request(request, &state).await {
+        let multipart = match Multipart::from_request(request, &state).await {
             Ok(m) => m,
             Err(e) => {
                 return (
@@ -293,80 +313,31 @@ pub async fn send_bundle(State(state): State<AppState>, request: Request) -> imp
         let mut aprs_path: Option<String> = None;
         let mut spray_quota: Option<u32> = None;
         let mut status_reports = false;
-        let mut payload_bytes: Option<Vec<u8>> = None;
 
-        loop {
-            let field = match multipart.next_field().await {
-                Ok(Some(f)) => f,
-                Ok(None) => break,
-                Err(e) => {
-                    return (
-                        StatusCode::BAD_REQUEST,
-                        Json(json!({ "error": format!("Multipart read error: {e}") })),
-                    )
-                        .into_response();
-                }
-            };
-            let name = field.name().unwrap_or("").to_string();
-            if matches!(name.as_str(), "payload" | "file") {
-                match field.bytes().await {
-                    Ok(bytes) => payload_bytes = Some(bytes.to_vec()),
-                    Err(e) => {
-                        return (
-                            StatusCode::BAD_REQUEST,
-                            Json(json!({ "error": format!("Failed to read payload bytes: {e}") })),
-                        )
-                            .into_response();
-                    }
-                }
-                continue;
-            }
-
-            let text = match field.text().await {
-                Ok(t) => t,
-                Err(e) => {
-                    return (
-                        StatusCode::BAD_REQUEST,
-                        Json(json!({ "error": format!("Invalid field '{name}': {e}") })),
-                    )
-                        .into_response();
-                }
-            };
-            let trimmed = text.trim();
-            match name.as_str() {
+        let fields = match read_voice_multipart(multipart, |name, text, trimmed| {
+            match name {
                 "destination" => destination = Some(text),
                 "source" => source = Some(text),
-                "lifetime" if !trimmed.is_empty() => match trimmed.parse::<u64>() {
-                    Ok(v) => lifetime = Some(v),
-                    Err(_) => {
-                        return (
-                            StatusCode::BAD_REQUEST,
-                            Json(json!({ "error": format!("Invalid lifetime '{trimmed}'") })),
-                        )
-                            .into_response();
-                    }
-                },
-                "hop_limit" if !trimmed.is_empty() => match trimmed.parse::<u8>() {
-                    Ok(v) => hop_limit = Some(v),
-                    Err(_) => {
-                        return (
-                            StatusCode::BAD_REQUEST,
-                            Json(json!({ "error": format!("Invalid hop_limit '{trimmed}' (expected 1..=255)") })),
-                        )
-                            .into_response();
-                    }
-                },
+                "lifetime" if !trimmed.is_empty() => {
+                    lifetime = Some(
+                        trimmed
+                            .parse::<u64>()
+                            .map_err(|_| format!("Invalid lifetime '{trimmed}'"))?,
+                    );
+                }
+                "hop_limit" if !trimmed.is_empty() => {
+                    hop_limit = Some(trimmed.parse::<u8>().map_err(|_| {
+                        format!("Invalid hop_limit '{trimmed}' (expected 1..=255)")
+                    })?);
+                }
                 "aprs_path" if !trimmed.is_empty() => aprs_path = Some(trimmed.to_string()),
-                "spray_quota" if !trimmed.is_empty() => match trimmed.parse::<u32>() {
-                    Ok(v) => spray_quota = Some(v),
-                    Err(_) => {
-                        return (
-                            StatusCode::BAD_REQUEST,
-                            Json(json!({ "error": format!("Invalid spray_quota '{trimmed}'") })),
-                        )
-                            .into_response();
-                    }
-                },
+                "spray_quota" if !trimmed.is_empty() => {
+                    spray_quota = Some(
+                        trimmed
+                            .parse::<u32>()
+                            .map_err(|_| format!("Invalid spray_quota '{trimmed}'"))?,
+                    );
+                }
                 "status_reports" => {
                     status_reports = matches!(
                         trimmed.to_ascii_lowercase().as_str(),
@@ -375,7 +346,15 @@ pub async fn send_bundle(State(state): State<AppState>, request: Request) -> imp
                 }
                 _ => {}
             }
-        }
+            Ok(())
+        })
+        .await
+        {
+            Ok(f) => f,
+            Err((code, err)) => {
+                return (code, Json(json!({ "error": err }))).into_response();
+            }
+        };
 
         BundleInjectionParams {
             destination_str: destination.unwrap_or_default(),
@@ -385,7 +364,9 @@ pub async fn send_bundle(State(state): State<AppState>, request: Request) -> imp
             aprs_path,
             spray_quota,
             status_reports,
-            payload_bytes: payload_bytes.unwrap_or_default(),
+            voice_codec: fields.voice_codec,
+            voice_mode: fields.voice_mode,
+            payload_bytes: fields.payload_bytes.unwrap_or_default(),
         }
     } else {
         let Json(req) = match Json::<SendBundleJsonRequest>::from_request(request, &state).await {
@@ -407,6 +388,8 @@ pub async fn send_bundle(State(state): State<AppState>, request: Request) -> imp
             aprs_path: req.aprs_path,
             spray_quota: req.spray_quota,
             status_reports: req.status_reports,
+            voice_codec: None,
+            voice_mode: None,
             payload_bytes: req.payload.into_bytes(),
         }
     };
@@ -414,6 +397,109 @@ pub async fn send_bundle(State(state): State<AppState>, request: Request) -> imp
     match build_and_inject_bundle(&state, params).await {
         Ok(res) => (StatusCode::CREATED, Json(res)).into_response(),
         Err((code, err)) => (code, Json(json!({ "error": err }))).into_response(),
+    }
+}
+
+fn build_voice_preview_response(
+    body: Vec<u8>,
+    stream_mime: &'static str,
+    encoded_size: usize,
+    encoded_mime: &'static str,
+) -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static(stream_mime),
+    );
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    if let Ok(hv) = axum::http::HeaderValue::from_str(&encoded_size.to_string()) {
+        headers.insert(axum::http::HeaderName::from_static("x-encoded-size"), hv);
+    }
+    headers.insert(
+        axum::http::header::HeaderName::from_static("x-encoded-mime"),
+        axum::http::HeaderValue::from_static(encoded_mime),
+    );
+    (StatusCode::OK, headers, axum::body::Body::from(body)).into_response()
+}
+
+/// Handler for `POST /api/v1/bundles/voice-preview` — transcodes a recorded voice note
+/// without injecting a bundle and returns browser-playable audio plus `X-Encoded-Size`.
+pub async fn preview_voice_bundle(State(state): State<AppState>, multipart: Multipart) -> Response {
+    let fields = match read_voice_multipart(multipart, |_, _, _| Ok(())).await {
+        Ok(f) => f,
+        Err((code, err)) => {
+            return (code, Json(json!({ "error": err }))).into_response();
+        }
+    };
+
+    let Some(payload) = fields.payload_bytes.filter(|p| !p.is_empty()) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Audio payload cannot be empty" })),
+        )
+            .into_response();
+    };
+
+    let encoding = match crate::audio::parse_voice_encoding(
+        fields.voice_codec.as_deref(),
+        fields.voice_mode.as_deref(),
+        &state.voice_capabilities,
+    ) {
+        Ok(enc) => enc,
+        Err(e) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response();
+        }
+    };
+
+    match encoding {
+        Some(enc @ crate::audio::VoiceEncoding::Opus { .. }) => {
+            match crate::audio::transcode_voice_payload(payload, enc).await {
+                Ok(encoded) => {
+                    let size = encoded.len();
+                    build_voice_preview_response(
+                        encoded,
+                        "audio/ogg; codecs=opus",
+                        size,
+                        "audio/ogg; codecs=opus",
+                    )
+                }
+                Err(e) => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({ "error": e })),
+                )
+                    .into_response(),
+            }
+        }
+        Some(enc @ crate::audio::VoiceEncoding::Codec2 { .. }) => {
+            let encoded = match crate::audio::transcode_voice_payload(payload, enc).await {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    return (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(json!({ "error": e })),
+                    )
+                        .into_response();
+                }
+            };
+            let encoded_size = encoded.len();
+            let Some(wav) = crate::audio::decode_codec2_to_wav(&encoded).await else {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "Failed to decode Codec 2 preview to WAV" })),
+                )
+                    .into_response();
+            };
+            build_voice_preview_response(wav, "audio/wav", encoded_size, "audio/codec2")
+        }
+        None => {
+            let remuxed = maybe_remux_webm_to_ogg(payload).await;
+            let size = remuxed.len();
+            let (mime, _) = dtnpm_core::bundle_inspector::infer_mime_type(&remuxed);
+            build_voice_preview_response(remuxed, mime, size, mime)
+        }
     }
 }
 
@@ -662,5 +748,232 @@ mod tests {
             .get_conversation_messages("dtn://statb/chat")
             .unwrap();
         assert_eq!(msgs_after.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn codec2_voice_upload_stores_c2_and_streams_wav_inline() {
+        let caps = crate::audio::detect_voice_capabilities();
+        if !caps.ffmpeg_available || !caps.codec2 {
+            return;
+        }
+
+        let srv = TestServerBuilder::new()
+            .node_id("dtn://stata/")
+            .callsign("STATA")
+            .build()
+            .await
+            .expect("test server");
+
+        // 1. Capabilities endpoint must advertise voice capabilities
+        let cap_res = srv.get("/api/capabilities").await;
+        assert_eq!(cap_res.status(), axum::http::StatusCode::OK);
+        let cap_body = axum::body::to_bytes(cap_res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let cap_json: serde_json::Value = serde_json::from_slice(&cap_body).unwrap();
+        assert_eq!(cap_json["voice"]["codec2"], true);
+
+        // 2. Build a tiny 0.5s 8kHz mono WAV sine wave
+        let wav = crate::audio::tests::synthetic_wav_sine(0.5, 8000);
+
+        // 3. POST multipart with voice_codec=codec2 & voice_mode=1200
+        let boundary = "----dtnpmtestboundary";
+        let mut body = Vec::new();
+        for (name, val) in [
+            ("destination", "dtn://va3nb/files"),
+            ("voice_codec", "codec2"),
+            ("voice_mode", "1200"),
+        ] {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"payload\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(&wav);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+        let req = axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/v1/bundles")
+            .header(
+                axum::http::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let res = srv.oneshot(req).await;
+        assert_eq!(res.status(), axum::http::StatusCode::CREATED);
+        let res_bytes = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let res_json: serde_json::Value = serde_json::from_slice(&res_bytes).unwrap();
+        let payload_size = res_json["payload_size"].as_u64().unwrap();
+        // 0.5s at 1200 bps = 75 bytes + 7-byte header = ~82 bytes (much smaller than 8044-byte WAV)
+        assert!(
+            payload_size < 200,
+            "expected compact .c2 payload, got {payload_size}"
+        );
+
+        // 4. Verify serve_payload_file_with_range decodes .c2 -> audio/wav inline and keeps raw .c2 on download=true
+        let raw_c2 = crate::audio::transcode_voice_payload(
+            wav,
+            crate::audio::VoiceEncoding::Codec2 { mode_arg: "1200" },
+        )
+        .await
+        .unwrap();
+        let mut tmp = tempfile::NamedTempFile::new().unwrap();
+        std::io::Write::write_all(&mut tmp, &raw_c2).unwrap();
+
+        let empty_headers = axum::http::HeaderMap::new();
+        let inline_res = crate::routes::serve_payload_file_with_range(
+            tmp.path(),
+            "audio/codec2",
+            "voice.c2",
+            false,
+            &empty_headers,
+        )
+        .await;
+        assert_eq!(inline_res.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            inline_res
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap(),
+            "audio/wav"
+        );
+        let inline_bytes = axum::body::to_bytes(inline_res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(&inline_bytes[0..4], b"RIFF");
+
+        let dl_res = crate::routes::serve_payload_file_with_range(
+            tmp.path(),
+            "audio/codec2",
+            "voice.c2",
+            true,
+            &empty_headers,
+        )
+        .await;
+        assert_eq!(dl_res.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            dl_res
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap(),
+            "audio/codec2"
+        );
+        let dl_bytes = axum::body::to_bytes(dl_res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(&dl_bytes[0..3], b"\xC0\xDE\xC2");
+    }
+
+    #[tokio::test]
+    async fn preview_voice_bundle_returns_encoded_audio_and_size() {
+        let caps = crate::audio::detect_voice_capabilities();
+        if !caps.ffmpeg_available || !caps.codec2 || !caps.opus_transcode {
+            return;
+        }
+
+        let srv = TestServerBuilder::new()
+            .node_id("dtn://stata/")
+            .callsign("STATA")
+            .build()
+            .await
+            .expect("test server");
+
+        let wav = crate::audio::tests::synthetic_wav_sine(0.5, 8000);
+
+        let build_multipart = |codec: &str, mode: &str| {
+            let boundary = "----dtnpmpreviewboundary";
+            let mut body = Vec::new();
+            for (name, val) in [("voice_codec", codec), ("voice_mode", mode)] {
+                body.extend_from_slice(
+                    format!(
+                        "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n"
+                    )
+                    .as_bytes(),
+                );
+            }
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+            body.extend_from_slice(&wav);
+            body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+            (format!("multipart/form-data; boundary={boundary}"), body)
+        };
+
+        // 1. Codec 2 preview -> returns audio/wav (RIFF) + compact X-Encoded-Size
+        let (ct_c2, body_c2) = build_multipart("codec2", "1200");
+        let req_c2 = axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/v1/bundles/voice-preview")
+            .header(axum::http::header::CONTENT_TYPE, ct_c2)
+            .body(axum::body::Body::from(body_c2))
+            .unwrap();
+        let res_c2 = srv.oneshot(req_c2).await;
+        assert_eq!(res_c2.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            res_c2
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap(),
+            "audio/wav"
+        );
+        let encoded_size_c2: usize = res_c2
+            .headers()
+            .get("x-encoded-size")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(encoded_size_c2 > 7 && encoded_size_c2 < 200);
+        let bytes_c2 = axum::body::to_bytes(res_c2.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(&bytes_c2[0..4], b"RIFF");
+
+        // 2. Opus VoIP preview -> returns audio/ogg; codecs=opus (OggS) + X-Encoded-Size
+        let (ct_opus, body_opus) = build_multipart("opus", "6");
+        let req_opus = axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/v1/bundles/voice-preview")
+            .header(axum::http::header::CONTENT_TYPE, ct_opus)
+            .body(axum::body::Body::from(body_opus))
+            .unwrap();
+        let res_opus = srv.oneshot(req_opus).await;
+        assert_eq!(res_opus.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            res_opus
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap(),
+            "audio/ogg; codecs=opus"
+        );
+        let encoded_size_opus: usize = res_opus
+            .headers()
+            .get("x-encoded-size")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let bytes_opus = axum::body::to_bytes(res_opus.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(encoded_size_opus, bytes_opus.len());
+        assert_eq!(&bytes_opus[0..4], b"OggS");
     }
 }

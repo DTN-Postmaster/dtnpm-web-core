@@ -15,6 +15,7 @@ use dtnpm_core::{BpaClient, LocalBpaClient};
 use hardy_bpa::bpa::BpaRegistration;
 use rusqlite::Connection;
 
+use crate::audio::{VoiceCodecCapabilities, detect_voice_capabilities};
 use crate::auth::LoginRateLimiter;
 use crate::injector::WebBundleInjector;
 use crate::module::{ModuleDescriptor, WebModule};
@@ -35,6 +36,7 @@ pub struct ModuleContext {
     pub policy_engine: Arc<PolicyEngine>,
     pub login_rate_limiter: Arc<LoginRateLimiter>,
     pub capabilities: Arc<Vec<ModuleDescriptor>>,
+    pub voice_capabilities: Arc<VoiceCodecCapabilities>,
     pub atlas_directory: Option<Arc<AtlasDirectory>>,
 }
 
@@ -91,6 +93,7 @@ impl ModuleContext {
             policy_engine,
             login_rate_limiter,
             capabilities: Arc::new(Vec::new()),
+            voice_capabilities: Arc::new(detect_voice_capabilities()),
             atlas_directory: None,
         }
     }
@@ -132,6 +135,13 @@ impl ModuleContext {
     #[must_use]
     pub fn with_capabilities(mut self, modules: &[Arc<dyn WebModule>]) -> Self {
         self.capabilities = Arc::new(modules.iter().map(|m| m.descriptor()).collect());
+        self
+    }
+
+    /// Overrides detected voice codec capabilities (primarily for deterministic testing).
+    #[must_use]
+    pub fn with_voice_capabilities(mut self, voice_caps: VoiceCodecCapabilities) -> Self {
+        self.voice_capabilities = Arc::new(voice_caps);
         self
     }
 

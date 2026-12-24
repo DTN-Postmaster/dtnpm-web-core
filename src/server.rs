@@ -12,6 +12,7 @@ use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing::{info, warn};
 
+use crate::audio::VoiceCodecCapabilities;
 use crate::context::ModuleContext;
 use crate::module::{ModuleDescriptor, WebModule};
 use crate::routes;
@@ -24,12 +25,15 @@ pub type AppState = ModuleContext;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CapabilitiesResponse {
     pub modules: Vec<ModuleDescriptor>,
+    #[serde(default)]
+    pub voice: VoiceCodecCapabilities,
 }
 
 /// Returns active module capabilities installed in this node.
 pub async fn get_capabilities(State(state): State<ModuleContext>) -> Json<CapabilitiesResponse> {
     Json(CapabilitiesResponse {
         modules: (*state.capabilities).clone(),
+        voice: (*state.voice_capabilities).clone(),
     })
 }
 
@@ -110,6 +114,10 @@ pub fn create_router(ctx: ModuleContext, modules: Vec<Arc<dyn WebModule>>) -> Ro
                 .delete(routes::bundles::delete_bundle_handler),
         )
         .route("/bundles/inject", post(routes::bundles::send_bundle))
+        .route(
+            "/bundles/voice-preview",
+            post(routes::bundles::preview_voice_bundle),
+        )
         .route(
             "/bundles/payload",
             get(routes::bundles::get_bundle_payload_handler),
@@ -230,6 +238,10 @@ pub fn create_router(ctx: ModuleContext, modules: Vec<Arc<dyn WebModule>>) -> Ro
             Method::OPTIONS,
         ])
         .allow_headers([header::CONTENT_TYPE, header::RANGE, header::AUTHORIZATION])
+        .expose_headers([
+            header::HeaderName::from_static("x-encoded-size"),
+            header::HeaderName::from_static("x-encoded-mime"),
+        ])
         .allow_origin(tower_http::cors::AllowOrigin::predicate(
             |origin: &HeaderValue, _| {
                 origin
