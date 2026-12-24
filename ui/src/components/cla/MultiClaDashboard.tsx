@@ -13,9 +13,13 @@ import { ClaPeerConnectivityList, PeerStatusFallbackInfo } from './ClaPeerConnec
 import { ClaDetailTab } from './ClaDetailView';
 import {
   extractConfiguredPeers,
+  getAliasField,
+  getAprsGatewayEid,
+  getClaEngineMeta,
   getQuickActionMeta,
   isAbortableState,
   postClaAction,
+  resolvePeerTarget,
 } from './claHelpers';
 
 interface MultiClaDashboardProps {
@@ -73,7 +77,7 @@ export function MultiClaDashboard({
     const anyConnected =
       Array.isArray(c.peers) &&
       c.peers.some((p: any) => {
-        const key = typeof p === 'string' ? p : p.address || p.callsign || p['node-id'] || '';
+        const key = resolvePeerTarget(p);
         return peerStatuses[key]?.status === 'connected';
       });
     const state = anyConnected ? 'CONNECTED' : c.schedule ? 'IDLE_SCHEDULED' : 'IDLE_MANUAL';
@@ -337,6 +341,7 @@ export function MultiClaDashboard({
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredClas.map((cla) => {
             const rawCfg = cla.config || {};
+            const engineMeta = getClaEngineMeta(cla.cla_type);
             const { icon: quickIcon, label: quickLabel } = getQuickActionMeta(
               cla.recommended_quick_action,
               cla.state,
@@ -352,8 +357,12 @@ export function MultiClaDashboard({
                     <span class="font-bold text-sm text-slate-900 dark:text-white font-mono">
                       {cla.name}
                     </span>
-                    <span class="px-2 py-0.5 text-[11px] rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-semibold uppercase">
-                      {cla.cla_type}
+                    <span
+                      title={engineMeta.label}
+                      class={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-md font-semibold uppercase ${engineMeta.badgeClasses}`}
+                    >
+                      <Icon name={engineMeta.icon} size={11} />
+                      <span>{cla.cla_type}</span>
                     </span>
                   </div>
                   <ClaStatusBadge state={cla.state} activePeer={cla.active_peer} compact />
@@ -393,6 +402,45 @@ export function MultiClaDashboard({
                   {rawCfg.bandwidth != null && <div>Bandwidth: {rawCfg.bandwidth} Hz</div>}
                   {rawCfg.address && <div>Bind Address: {rawCfg.address}</div>}
                   {rawCfg['engine-id'] != null && <div>LTP Engine ID: {rawCfg['engine-id']}</div>}
+                  {engineMeta.canonicalType === 'cscl-bluetooth' && (
+                    <>
+                      <div>
+                        Adapter: {rawCfg.adapter || 'default'} ·{' '}
+                        {rawCfg['require-authentication'] === false
+                          ? 'Auth disabled'
+                          : 'Pairing required'}
+                      </div>
+                      <div>
+                        Service: {rawCfg['service-name'] || 'DtnPostmaster'} · MRU:{' '}
+                        {rawCfg.cscl?.['local-mru'] ?? 16384} B
+                      </div>
+                    </>
+                  )}
+                  {engineMeta.canonicalType === 'aprs-kiss' && (() => {
+                    const aprsSenmlTarget = getAliasField<string>(
+                      rawCfg,
+                      'senml-target-eid',
+                      'senml_target_eid',
+                    );
+                    return (
+                      <>
+                        <div>
+                          KISS TCP:{' '}
+                          <span class="text-sky-700 dark:text-sky-300">
+                            {getAliasField<string>(rawCfg, 'kiss-addr', 'kiss_addr') ||
+                              '127.0.0.1:8001'}
+                          </span>{' '}
+                          (Port {getAliasField<number>(rawCfg, 'kiss-port', 'kiss_port') ?? 0})
+                        </div>
+                        {rawCfg.callsign && (
+                          <div>
+                            Callsign: {rawCfg.callsign} · Gateway: {getAprsGatewayEid(rawCfg)}
+                          </div>
+                        )}
+                        {aprsSenmlTarget && <div>SenML Target: {aprsSenmlTarget}</div>}
+                      </>
+                    );
+                  })()}
                   {cla.cat.s_meter && (
                     <div>
                       Signal: {cla.cat.s_meter} ({cla.cat.rssi_dbm} dBm)

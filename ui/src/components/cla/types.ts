@@ -223,6 +223,7 @@ export interface DiscoveredKissEndpoint {
 }
 
 export function autoClaTransportAlias(claType: string): string | null {
+  if (typeof claType !== 'string') return null;
   switch (claType.trim().toLowerCase()) {
     case 'tcpclv4':
     case 'tcpcl':
@@ -237,6 +238,12 @@ export function autoClaTransportAlias(claType: string): string | null {
     case 'file-cla':
     case 'file':
       return 'FILE';
+    case 'cscl-bluetooth':
+    case 'bluetooth':
+      return 'BLUETOOTH';
+    case 'aprs-kiss':
+    case 'aprs':
+      return 'APRS';
     default:
       return null;
   }
@@ -247,6 +254,7 @@ export function canonicalClaAliases(claType: string, configured: string[]): stri
   const auto = autoClaTransportAlias(claType);
   if (auto) set.add(auto);
   for (const raw of configured) {
+    if (typeof raw !== 'string') continue;
     const t = raw.trim().toUpperCase();
     if (t) set.add(t);
   }

@@ -688,6 +688,7 @@ export function ConfigView({
             claName={selectedClaName}
             isNew={selectedClaName === 'new'}
             stationNodeId={config?.node_id ?? null}
+            stationCallsign={config?.callsign ?? null}
             activeTab={selectedClaTab}
             onTabChange={(tab) => {
               setOpenContactForCla(null);

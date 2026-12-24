@@ -4,7 +4,91 @@ import { Icon } from '../Icon';
 import { DiscoveredKissEndpoint } from './types';
 import { HqfbpPipelineEditor } from './HqfbpPipelineEditor';
 import { ModemCatSection } from './ModemCatSection';
+import { BluetoothClaConfigSection } from './BluetoothClaConfigSection';
+import { AprsClaConfigSection } from './AprsClaConfigSection';
 import { deriveLtpEngineIdFromEid } from './ltpEngineId';
+import { normalizeClaEngineType } from './claHelpers';
+import {
+  assertNoForbiddenKeys,
+  isPlainObject,
+  parseToml,
+  stringifyToml,
+} from '../../utils/toml';
+
+type CustomConfigFormat = 'toml' | 'json';
+
+type FormatResult = { ok: true; text: string } | { ok: false; error: string };
+
+const KNOWN_ENGINE_TYPES = new Set([
+  'mercury-arq',
+  'ltp',
+  'hqfbp',
+  'tcpclv4',
+  'file-cla',
+  'cscl-bluetooth',
+  'aprs-kiss',
+]);
+
+function isKnownEngineType(rawType: string): boolean {
+  return KNOWN_ENGINE_TYPES.has(normalizeClaEngineType(rawType));
+}
+
+function formatCustomConfig(obj: Record<string, any>, fmt: CustomConfigFormat): string {
+  if (!isPlainObject(obj)) {
+    return fmt === 'json' ? '{}' : '';
+  }
+  if (fmt === 'json') {
+    return JSON.stringify(obj, null, 2);
+  }
+  return stringifyToml(obj);
+}
+
+function tryFormatCustomConfig(obj: Record<string, any>, fmt: CustomConfigFormat): FormatResult {
+  try {
+    return { ok: true, text: formatCustomConfig(obj, fmt) };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || `Failed to serialize configuration as ${fmt.toUpperCase()}`,
+    };
+  }
+}
+
+function parseCustomConfig(
+  text: string,
+  fmt: CustomConfigFormat,
+  disallowKnownEngines = false,
+): Record<string, any> {
+  let parsed: Record<string, unknown>;
+  if (fmt === 'toml') {
+    parsed = parseToml(text);
+  } else {
+    const raw: unknown = JSON.parse(text);
+    if (!isPlainObject(raw)) {
+      throw new Error('Root configuration must be a JSON object');
+    }
+    assertNoForbiddenKeys(raw);
+    parsed = raw;
+  }
+
+  if (typeof parsed.type !== 'string' || parsed.type.trim().length === 0) {
+    throw new Error('Configuration must define a non-empty string "type" field');
+  }
+  if (
+    parsed.aliases !== undefined &&
+    (!Array.isArray(parsed.aliases) || !parsed.aliases.every((a) => typeof a === 'string'))
+  ) {
+    throw new Error('"aliases" must be an array of strings');
+  }
+  if (isKnownEngineType(parsed.type)) {
+    throw new Error(
+      disallowKnownEngines
+        ? `Cannot change existing custom CLA "type" to built-in engine "${parsed.type.trim()}"`
+        : `Built-in engine "${parsed.type.trim()}" cannot be used as a custom plugin; select it from Protocol Engine instead`,
+    );
+  }
+  return parsed;
+}
 
 interface ClaConfigTabProps {
   draft: Record<string, any>;
@@ -15,6 +99,7 @@ interface ClaConfigTabProps {
   stationNodeId?: string | null;
   canManageAdmin: boolean;
   onJsonValidityChange?: (valid: boolean) => void;
+  onFieldValidityChange?: (valid: boolean) => void;
 }
 
 export function ClaConfigTab({
@@ -26,18 +111,49 @@ export function ClaConfigTab({
   stationNodeId = null,
   canManageAdmin,
   onJsonValidityChange,
+  onFieldValidityChange,
 }: ClaConfigTabProps) {
+  const claType = (
+    typeof draft.type === 'string' && draft.type.trim() ? draft.type : 'tcpclv4'
+  ).toLowerCase();
+  const canonicalEngineType = normalizeClaEngineType(claType);
+  const isKnownEngine = isKnownEngineType(claType);
+  const isRfEngine = ['mercury-arq', 'ltp', 'hqfbp', 'aprs-kiss'].includes(canonicalEngineType);
+
   const [mdnsLoading, setMdnsLoading] = useState(false);
   const [mdnsEndpoints, setMdnsEndpoints] = useState<DiscoveredKissEndpoint[]>([]);
   const [mdnsStatusMsg, setMdnsStatusMsg] = useState<string | null>(null);
   const [mdnsRemoteSelected, setMdnsRemoteSelected] = useState(false);
   const [tcpProbeMsg, setTcpProbeMsg] = useState<string | null>(null);
   const [catProbeMsg, setCatProbeMsg] = useState<string | null>(null);
-  const [otherJsonText, setOtherJsonText] = useState(() => JSON.stringify(draft, null, 2));
-  const [otherJsonError, setOtherJsonError] = useState<string | null>(null);
+  const [customFormat, setCustomFormat] = useState<CustomConfigFormat>('toml');
+  const customFormatRef = useRef<CustomConfigFormat>('toml');
+  customFormatRef.current = customFormat;
+  const [{ initialText, initialError }] = useState(() => {
+    if (isKnownEngine) {
+      return { initialText: '', initialError: null as string | null };
+    }
+    const res = tryFormatCustomConfig(draft, 'toml');
+    return res.ok
+      ? { initialText: res.text, initialError: null as string | null }
+      : { initialText: '', initialError: res.error };
+  });
+  const [otherText, setOtherText] = useState<string>(initialText);
+  const [otherError, setOtherError] = useState<string | null>(initialError);
   const lastEmittedDraftRef = useRef<any>(null);
 
-  const claType = (draft.type || 'tcpclv4').toLowerCase();
+  const safeFormatCustomConfig = (
+    obj: Record<string, any>,
+    fmt: CustomConfigFormat,
+  ): FormatResult => {
+    const res = tryFormatCustomConfig(obj, fmt);
+    if (!res.ok) {
+      setOtherError(res.error);
+      onJsonValidityChange?.(false);
+    }
+    return res;
+  };
+
   const locked = !canManageAdmin || networkLocked;
   const transport = draft.transport || { type: 'kiss-tcp', 'server-addr': '127.0.0.1:8001', port: 0 };
 
@@ -124,12 +240,71 @@ export function ClaConfigTab({
         outbox: '/var/lib/dtnpm/spool/outbox',
         peers: {},
       });
+    } else if (nextType === 'cscl-bluetooth') {
+      onChange({
+        name,
+        type: 'cscl-bluetooth',
+        enabled: draft.enabled ?? true,
+        aliases,
+        listen: true,
+        'require-authentication': true,
+        'spp-uuid': '00001101-0000-1000-8000-00805f9b34fb',
+        'service-name': 'DtnPostmaster',
+        'connect-timeout': '30s',
+        'session-idle-close': '25s',
+        'max-sessions': 16,
+        cscl: {
+          'local-mru': 16384,
+          'ack-enabled': true,
+          'ack-rto': '15s',
+          'ack-max-retries': 3,
+          'keepalive-idle': '15s',
+          'keepalive-max-retries': 3,
+        },
+        peers: [],
+      });
+    } else if (nextType === 'aprs-kiss') {
+      const defaultCallsign = (inheritedCallsign || 'N0CALL').trim().toUpperCase();
+      const stationBase =
+        stationNodeId && stationNodeId.trim().startsWith('dtn://')
+          ? stationNodeId.trim().replace(/\/+$/, '')
+          : `dtn://${defaultCallsign.toLowerCase()}`;
+      onChange({
+        name,
+        type: 'aprs-kiss',
+        enabled: draft.enabled ?? true,
+        aliases,
+        'kiss-addr': '127.0.0.1:8001',
+        'kiss-port': 0,
+        callsign: defaultCallsign,
+        tocall: 'APZDTN',
+        'tx-path': ['WIDE1-1', 'WIDE2-1'],
+        'local-callsigns': [defaultCallsign],
+        'local-target-eid': `${stationBase}/chat`,
+        'gateway-peer-eid': 'dtn://aprs-gw/',
+        'explicit-destinations': [],
+        'max-spray-quota': 4,
+        'max-lifetime-secs': 3600,
+        'max-hop-limit': 8,
+        'rf-rate-limit-per-min': 30,
+        'rate-limit-bytes-per-sec': 120,
+        'dedup-ttl-secs': 120,
+      });
     } else {
-      const next = { name, type: nextType, enabled: draft.enabled ?? true, aliases };
+      const resolvedCustomType =
+        !isKnownEngine && typeof draft.type === 'string' && draft.type.trim()
+          ? draft.type
+          : nextType === 'other'
+          ? 'custom-plugin'
+          : nextType;
+      const next = { name, type: resolvedCustomType, enabled: draft.enabled ?? true, aliases };
       lastEmittedDraftRef.current = next;
-      setOtherJsonText(JSON.stringify(next, null, 2));
-      setOtherJsonError(null);
-      onJsonValidityChange?.(true);
+      const formatted = safeFormatCustomConfig(next, customFormatRef.current);
+      if (formatted.ok) {
+        setOtherText(formatted.text);
+        setOtherError(null);
+        onJsonValidityChange?.(true);
+      }
       onChange(next);
     }
   };
@@ -208,18 +383,6 @@ export function ClaConfigTab({
     }
   };
 
-  const isKnownEngine = ['mercury-arq', 'mercury', 'ltp', 'hqfbp', 'tcpclv4', 'tcpcl', 'file-cla', 'file'].includes(
-    claType,
-  );
-  const canonicalEngineType =
-    claType === 'mercury'
-      ? 'mercury-arq'
-      : claType === 'tcpcl'
-      ? 'tcpclv4'
-      : claType === 'file'
-      ? 'file-cla'
-      : claType;
-  const isRfEngine = ['mercury-arq', 'mercury', 'ltp', 'hqfbp'].includes(claType);
   const transportType = transport.type || 'kiss-tcp';
   const isKissTcp = (claType === 'ltp' || claType === 'hqfbp') && transportType === 'kiss-tcp';
   const isKissSerial = claType === 'hqfbp' && transportType === 'kiss-serial';
@@ -227,13 +390,40 @@ export function ClaConfigTab({
 
   useEffect(() => {
     if (!isKnownEngine && draft !== lastEmittedDraftRef.current) {
-      setOtherJsonText(JSON.stringify(draft, null, 2));
-      setOtherJsonError(null);
-      onJsonValidityChange?.(true);
+      const formatted = safeFormatCustomConfig(draft, customFormatRef.current);
+      if (formatted.ok) {
+        setOtherText(formatted.text);
+        setOtherError(null);
+        onJsonValidityChange?.(true);
+      }
     } else if (isKnownEngine) {
+      setOtherError(null);
       onJsonValidityChange?.(true);
     }
   }, [draft, isKnownEngine]);
+
+  const handleCustomFormatSwitch = (nextFormat: CustomConfigFormat) => {
+    if (nextFormat === customFormat) return;
+    let sourceObj: Record<string, any>;
+    try {
+      sourceObj = parseCustomConfig(otherText, customFormat, !isNew);
+    } catch (err: any) {
+      setOtherError(
+        err?.message || (customFormat === 'toml' ? 'Invalid TOML' : 'Invalid JSON'),
+      );
+      onJsonValidityChange?.(false);
+      return;
+    }
+    const formatted = safeFormatCustomConfig(sourceObj, nextFormat);
+    if (!formatted.ok) {
+      return;
+    }
+    customFormatRef.current = nextFormat;
+    setCustomFormat(nextFormat);
+    setOtherText(formatted.text);
+    setOtherError(null);
+    onJsonValidityChange?.(true);
+  };
 
   const modemCfg = draft['modem-process'] || {
     enabled: false,
@@ -293,8 +483,7 @@ export function ClaConfigTab({
               disabled={!isNew || locked}
               value={isKnownEngine ? canonicalEngineType : 'other'}
               onChange={(e) => {
-                const v = (e.target as HTMLSelectElement).value;
-                handleEngineSwitch(v === 'other' ? 'custom-plugin' : v);
+                handleEngineSwitch((e.target as HTMLSelectElement).value);
               }}
               class="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 disabled:opacity-60"
             >
@@ -302,6 +491,8 @@ export function ClaConfigTab({
               <option value="mercury-arq">mercury-arq (Connected HF ARQ)</option>
               <option value="ltp">ltp (RFC 5326 / KISS TCP / UDP)</option>
               <option value="hqfbp">hqfbp (Unidirectional FEC Broadcast)</option>
+              <option value="cscl-bluetooth">cscl-bluetooth (Bluetooth RFCOMM/SPP CSCL-02)</option>
+              <option value="aprs-kiss">aprs-kiss (Direwolf APRS KISS Gateway)</option>
               <option value="file-cla">file-cla (Sneakernet / Spool)</option>
               <option value="other">Other Plugin (Custom)</option>
             </select>
@@ -1102,37 +1293,96 @@ export function ClaConfigTab({
         </div>
       )}
 
+      {canonicalEngineType === 'cscl-bluetooth' && (
+        <BluetoothClaConfigSection
+          draft={draft}
+          onChange={onChange}
+          locked={locked}
+          onValidityChange={onFieldValidityChange}
+        />
+      )}
+
+      {canonicalEngineType === 'aprs-kiss' && (
+        <AprsClaConfigSection
+          draft={draft}
+          onChange={onChange}
+          locked={locked}
+          canManageAdmin={canManageAdmin}
+          inheritedCallsign={inheritedCallsign}
+          tcpProbeMsg={tcpProbeMsg}
+          onProbeTcp={handleProbeTcp}
+          onValidityChange={onFieldValidityChange}
+        />
+      )}
+
       {!isKnownEngine && (
         <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-bold text-slate-900 dark:text-white">
-              Custom Plugin Configuration (<code>{draft.type}</code>)
+              Custom Plugin Configuration (
+              <code>{typeof draft.type === 'string' && draft.type.trim() ? draft.type : 'custom'}</code>)
             </h3>
+            <div
+              role="group"
+              aria-label="Custom plugin configuration format"
+              class="inline-flex rounded-lg overflow-hidden border border-slate-300 dark:border-slate-600"
+            >
+              {(['toml', 'json'] as const).map((fmt) => {
+                const formatSwitchBlocked = Boolean(otherError) && customFormat !== fmt;
+                return (
+                  <button
+                    key={fmt}
+                    type="button"
+                    aria-pressed={customFormat === fmt}
+                    disabled={formatSwitchBlocked}
+                    title={
+                      formatSwitchBlocked
+                        ? 'Fix syntax errors before switching format'
+                        : undefined
+                    }
+                    onClick={() => handleCustomFormatSwitch(fmt)}
+                    class={`px-3 py-1 text-xs font-semibold uppercase transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
+                      customFormat === fmt
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {fmt.toUpperCase()}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <textarea
             rows={10}
-            aria-label="Custom plugin JSON configuration"
+            aria-label={
+              customFormat === 'toml'
+                ? 'Custom plugin TOML configuration'
+                : 'Custom plugin JSON configuration'
+            }
             disabled={locked}
-            value={otherJsonText}
+            value={otherText}
             onInput={(e) => {
               const txt = (e.target as HTMLTextAreaElement).value;
-              setOtherJsonText(txt);
+              setOtherText(txt);
               try {
-                const parsed = JSON.parse(txt);
-                setOtherJsonError(null);
+                const parsed = parseCustomConfig(txt, customFormat, !isNew);
+                setOtherError(null);
                 onJsonValidityChange?.(true);
                 lastEmittedDraftRef.current = parsed;
                 onChange(parsed);
               } catch (err: any) {
-                setOtherJsonError(err.message || 'Invalid JSON');
+                setOtherError(
+                  err?.message || (customFormat === 'toml' ? 'Invalid TOML' : 'Invalid JSON'),
+                );
                 onJsonValidityChange?.(false);
               }
             }}
             class="w-full p-3 text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900"
           />
-          {otherJsonError && (
+          {otherError && (
             <p role="alert" class="text-xs text-red-600 dark:text-red-400">
-              {otherJsonError}
+              {otherError}
             </p>
           )}
         </div>

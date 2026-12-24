@@ -522,7 +522,7 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     await expect(page.getByText(/SESSION_ACTIVE_LOCK/)).toBeVisible();
   });
 
-  test('file-cla engine renders Outbox and Peer Spool editor preserving focus, plus Other JSON & LTP peer rendering', async ({
+  test('file-cla engine renders Outbox and Peer Spool editor preserving focus, plus Other TOML/JSON & LTP peer rendering', async ({
     page,
   }) => {
     await page.goto('/#/station/radio/new');
@@ -530,16 +530,47 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     await expect(page.getByText('File-CLA Spool Bridge (Sneakernet / External Tools)')).toBeVisible();
     await expect(page.getByLabel(/Outbox Directory/i)).toBeVisible();
 
-    // Switch to ClaType::Other and verify invalid JSON disables Save & Apply while valid JSON re-enables it
+    // Switch to ClaType::Other: defaults to TOML editor pre-populated with valid TOML
     await page.locator('#cla-type').selectOption('other');
+    const tomlBox = page.getByLabel('Custom plugin TOML configuration');
+    await expect(tomlBox).toBeVisible();
+    const initialToml = await tomlBox.inputValue();
+    expect(initialToml).toContain('name = ""');
+    expect(initialToml).toContain('type = "custom-plugin"');
+    expect(initialToml).toContain('enabled = true');
+
+    // Invalid TOML shows alert and disables Save & Apply / Validate
+    await tomlBox.fill('name = "unterminated');
+    await expect(page.locator('p[role="alert"]')).toBeVisible();
+    await expect(page.getByText(/Fix invalid custom configuration syntax before saving/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /Validate \(Dry-Run\)/i })).toBeDisabled();
+
+    // Valid TOML re-enables Save & Apply and Validate
+    const validToml = 'name = "custom-1"\ntype = "custom-plugin"\nenabled = true\nfoo = 42';
+    await tomlBox.fill(validToml);
+    await expect(tomlBox).toHaveValue(validToml);
+    await expect(page.getByRole('button', { name: /Save & Apply/i })).toBeEnabled();
+
+    // Toggle to JSON converts cleanly, validates JSON, and toggles back to TOML
+    const formatGroup = page.getByRole('group', { name: 'Custom plugin configuration format' });
+    await formatGroup.getByRole('button', { name: 'JSON', exact: true }).click();
     const jsonBox = page.getByLabel('Custom plugin JSON configuration');
     await expect(jsonBox).toBeVisible();
+    expect(JSON.parse(await jsonBox.inputValue())).toEqual({
+      name: 'custom-1',
+      type: 'custom-plugin',
+      enabled: true,
+      foo: 42,
+    });
     await jsonBox.fill('{invalid');
-    await expect(page.getByText(/Fix invalid JSON before saving/)).toBeVisible();
+    await expect(page.locator('p[role="alert"]')).toBeVisible();
+    await expect(page.getByText(/Fix invalid custom configuration syntax before saving/)).toBeVisible();
     await expect(page.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
     await jsonBox.fill('{"name":"custom-1","type":"custom-plugin","enabled":true,"foo":42}');
-    await expect(jsonBox).toHaveValue('{"name":"custom-1","type":"custom-plugin","enabled":true,"foo":42}');
     await expect(page.getByRole('button', { name: /Save & Apply/i })).toBeEnabled();
+    await formatGroup.getByRole('button', { name: 'TOML', exact: true }).click();
+    await expect(page.getByLabel('Custom plugin TOML configuration')).toBeVisible();
 
     // Dry-run validate previews next UTC windows
     await page.route('**/api/v1/clas/validate', (route) =>
@@ -566,6 +597,277 @@ test.describe('Multi-CLA Supervision & Live Cockpit', () => {
     });
     await page.getByRole('button', { name: /Back to CLAs/i }).click();
     await expect.poll(() => confirmMsg).toContain('unsaved configuration changes');
+  });
+
+  test('Custom Plugin CLA TOML editor submits exact JSON payload and round-trips TOML/JSON toggle', async ({
+    page,
+  }) => {
+    let postedBody: any = null;
+    await page.route('**/api/v1/clas', (route) => {
+      if (route.request().method() === 'POST') {
+        postedBody = route.request().postDataJSON();
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockOverview),
+      });
+    });
+
+    await page.goto('/#/station/radio/new');
+    await page.locator('#cla-type').selectOption('other');
+
+    const formatGroup = page.getByRole('group', { name: 'Custom plugin configuration format' });
+    const tomlBtn = formatGroup.getByRole('button', { name: 'TOML', exact: true });
+    const jsonBtn = formatGroup.getByRole('button', { name: 'JSON', exact: true });
+    await expect(tomlBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(jsonBtn).toHaveAttribute('aria-pressed', 'false');
+
+    const tomlBox = page.getByLabel('Custom plugin TOML configuration');
+    await expect(tomlBox).toBeVisible();
+    const defaultToml = await tomlBox.inputValue();
+    expect(defaultToml).toMatch(/^name = /m);
+    expect(defaultToml).toMatch(/^type = "custom-plugin"$/m);
+    expect(defaultToml).toMatch(/^enabled = true$/m);
+
+    // Invalid TOML shows alert and disables Save & Apply
+    await tomlBox.fill('name = "dup"\nname = "dup2"');
+    await expect(page.locator('p[role="alert"]')).toContainText(/Duplicate key/i);
+    await expect(page.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
+
+    // Rich valid TOML with comments, nested section, [[peers]], arrays, booleans, integers, floats
+    const richToml = [
+      '# Experimental RF custom plugin',
+      'name = "custom-rf-1"',
+      'type = "custom-plugin"',
+      'enabled = true',
+      'aliases = ["UHF", "EXP"]',
+      'retries = 3',
+      'tx_gain = 1.5',
+      '',
+      '[transport]',
+      'host = "127.0.0.1"',
+      'port = 9001',
+      'half-duplex = true',
+      '',
+      '[[peers]]',
+      'node-id = "dtn://statb/"',
+      'priority = 10',
+      '',
+      '[[peers]]',
+      'node-id = "dtn://statc/"',
+      'priority = 20',
+    ].join('\n');
+
+    await tomlBox.fill(richToml);
+    await expect(page.locator('p[role="alert"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Save & Apply/i })).toBeEnabled();
+
+    const expectedConfig = {
+      name: 'custom-rf-1',
+      type: 'custom-plugin',
+      enabled: true,
+      aliases: ['UHF', 'EXP'],
+      retries: 3,
+      tx_gain: 1.5,
+      transport: {
+        host: '127.0.0.1',
+        port: 9001,
+        'half-duplex': true,
+      },
+      peers: [
+        { 'node-id': 'dtn://statb/', priority: 10 },
+        { 'node-id': 'dtn://statc/', priority: 20 },
+      ],
+    };
+
+    // Switch to JSON and verify exact representation
+    await jsonBtn.click();
+    await expect(jsonBtn).toHaveAttribute('aria-pressed', 'true');
+    const jsonBox = page.getByLabel('Custom plugin JSON configuration');
+    await expect(jsonBox).toBeVisible();
+    expect(JSON.parse(await jsonBox.inputValue())).toEqual(expectedConfig);
+
+    // Switch back to TOML and verify clean round-trip formatting
+    await tomlBtn.click();
+    await expect(tomlBtn).toHaveAttribute('aria-pressed', 'true');
+    const roundTrippedToml = await page.getByLabel('Custom plugin TOML configuration').inputValue();
+    expect(roundTrippedToml).toContain('name = "custom-rf-1"');
+    expect(roundTrippedToml).toContain('[transport]');
+    expect(roundTrippedToml).toContain('[[peers]]');
+
+    // Submit and assert exact JSON payload sent to POST /api/v1/clas
+    await page.getByRole('button', { name: /Save & Apply/i }).click();
+    await expect.poll(() => postedBody).toEqual({
+      config: expectedConfig,
+      persist: true,
+    });
+  });
+
+  test('Custom Plugin editor stays open on empty/comment-only/bad type/aliases, blocks unsafe format switch, and rejects JSON __proto__', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/#/station/radio/new');
+    await page.locator('#cla-type').selectOption('other');
+
+    const tomlBox = page.getByLabel('Custom plugin TOML configuration');
+    const formatGroup = page.getByRole('group', { name: 'Custom plugin configuration format' });
+    const tomlBtn = formatGroup.getByRole('button', { name: 'TOML', exact: true });
+    const jsonBtn = formatGroup.getByRole('button', { name: 'JSON', exact: true });
+    const saveBtn = page.getByRole('button', { name: /Save & Apply/i });
+    const validateBtn = page.getByRole('button', { name: /Validate \(Dry-Run\)/i });
+
+    const invalidInputs: Array<[string, RegExp]> = [
+      ['', /non-empty string "type"/],
+      ['# comment only\n  # second line\n', /non-empty string "type"/],
+      ['name = "custom-1"\ntype = 123\n', /non-empty string "type"/],
+      ['name = "custom-1"\ntype = "custom-plugin"\naliases = [123]\n', /"aliases" must be an array of strings/],
+      ['name = "custom-1"\ntype = "tcpclv4"\n', /Built-in engine/],
+    ];
+
+    for (const [snippet, errPattern] of invalidInputs) {
+      await tomlBox.fill(snippet);
+      await expect(tomlBox).toBeVisible();
+      await expect(page.locator('#cla-type')).toHaveValue('other');
+      await expect(page.locator('p[role="alert"]')).toContainText(errPattern);
+      await expect(saveBtn).toBeDisabled();
+      await expect(validateBtn).toBeDisabled();
+    }
+
+    // While TOML is invalid, JSON toggle is disabled and clicking it keeps TOML active & preserves unsaved text/error
+    const brokenToml = 'name = "unsaved-draft"\ntype = "unterminated';
+    await tomlBox.fill(brokenToml);
+    await expect(page.locator('p[role="alert"]')).toBeVisible();
+    await expect(jsonBtn).toBeDisabled();
+    await expect(jsonBtn).toHaveAttribute('title', 'Fix syntax errors before switching format');
+    await jsonBtn.click({ force: true });
+    await expect(tomlBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(jsonBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(tomlBox).toHaveValue(brokenToml);
+    await expect(page.locator('p[role="alert"]')).toBeVisible();
+
+    // Fix TOML, switch to JSON, and verify __proto__ payload is rejected without polluting Object.prototype
+    await tomlBox.fill('name = "custom-1"\ntype = "custom-plugin"\nenabled = true');
+    await expect(jsonBtn).toBeEnabled();
+    await jsonBtn.click();
+    const jsonBox = page.getByLabel('Custom plugin JSON configuration');
+    await expect(jsonBox).toBeVisible();
+
+    await jsonBox.fill('{"__proto__": {"polluted": true}, "type": "custom-plugin"}');
+    await expect(page.locator('p[role="alert"]')).toContainText(/Forbidden key '__proto__'/);
+    await expect(saveBtn).toBeDisabled();
+    await expect(validateBtn).toBeDisabled();
+    await expect(tomlBtn).toBeDisabled();
+
+    const polluted = await page.evaluate(() => ({} as any).polluted);
+    expect(polluted).toBeUndefined();
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Editing an existing custom plugin CLA defaults to TOML, preserves type, and Discard from Peers & Schedule resets invalid syntax state', async ({
+    page,
+  }) => {
+    const customSummary = {
+      ...mockOverview.clas[0],
+      name: 'custom-lora-1',
+      cla_type: 'lora-custom',
+      enabled: true,
+      unidirectional: false,
+      effective_aliases: ['LORA'],
+      configured_aliases: ['LORA'],
+      state: 'IDLE_MANUAL',
+      config: {
+        name: 'custom-lora-1',
+        type: 'lora-custom',
+        enabled: true,
+        aliases: ['LORA'],
+        frequency_hz: 433175000,
+      },
+    };
+
+    await page.route('**/api/v1/clas/custom-lora-1', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          server_ts_ms: Date.now(),
+          summary: customSummary,
+          inherited_callsign: 'STATA',
+          capabilities: {
+            supports_kiss_set_hardware: false,
+            has_cat_rigctld: false,
+            has_managed_modem: false,
+            is_rf: false,
+            unidirectional: false,
+            config_locked_by_session: false,
+          },
+          queue_items: [],
+          console_backlog: [],
+        }),
+      }),
+    );
+
+    await page.goto('/#/station/radio/custom-lora-1/config');
+
+    // Defaults to TOML and preserves existing custom type
+    await expect(page.locator('#cla-type')).toBeDisabled();
+    await expect(page.locator('#cla-type')).toHaveValue('other');
+    await expect(page.getByText(/Custom Plugin Configuration \(lora-custom\)/)).toBeVisible();
+
+    const formatGroup = page.getByRole('group', { name: 'Custom plugin configuration format' });
+    await expect(formatGroup.getByRole('button', { name: 'TOML', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const tomlBox = page.getByLabel('Custom plugin TOML configuration');
+    const loadedToml = await tomlBox.inputValue();
+    expect(loadedToml).toContain('type = "lora-custom"');
+    expect(loadedToml).toContain('frequency_hz = 433175000');
+
+    // Rejects morphing an existing custom CLA into a built-in engine type
+    await tomlBox.fill('name = "custom-lora-1"\ntype = "tcpclv4"\nenabled = true');
+    await expect(tomlBox).toBeVisible();
+    await expect(page.locator('p[role="alert"]')).toContainText(/built-in engine/i);
+
+    // Make a valid edit (marks dirty), then introduce invalid syntax
+    await tomlBox.fill(
+      'name = "custom-lora-1"\ntype = "lora-custom"\nenabled = true\naliases = ["LORA"]\nfrequency_hz = 433200000',
+    );
+    const saveBtn = page.getByRole('button', { name: /Save & Apply/i });
+    await expect(saveBtn).toBeEnabled();
+
+    await tomlBox.fill('name = "custom-lora-1"\ntype = "lora-custom"\nbroken = [1, 2');
+    await expect(page.locator('p[role="alert"]')).toBeVisible();
+    await expect(saveBtn).toBeDisabled();
+
+    // Switch to Peers & Schedule and click Discard
+    await page.getByRole('tab', { name: /Peers & Schedule/i }).click();
+    await expect(saveBtn).toBeDisabled();
+    await page.getByRole('button', { name: /^Discard$/i }).click();
+    await expect(saveBtn).toBeHidden();
+
+    // Subsequent edit on Peers & Schedule (e.g. adding an APRS alias) must have Save & Apply enabled
+    await page.getByPlaceholder('+ Tag (e.g. 40M)').fill('70CM');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(saveBtn).toBeEnabled();
+    await expect(page.getByText(/Fix invalid custom configuration syntax before saving/)).toHaveCount(
+      0,
+    );
+
+    // Returning to Configuration & Transport shows clean TOML preserving lora-custom and original frequency
+    await page.getByRole('tab', { name: /Configuration & Transport/i }).click();
+    const restoredToml = await page.getByLabel('Custom plugin TOML configuration').inputValue();
+    expect(restoredToml).toContain('type = "lora-custom"');
+    expect(restoredToml).toContain('frequency_hz = 433175000');
+    await expect(page.locator('p[role="alert"]')).toHaveCount(0);
   });
 
   test('PAUSED_BY_USER banner, file-cla Peer Spool tab, LTP peer label, and live console SSE retention', async ({

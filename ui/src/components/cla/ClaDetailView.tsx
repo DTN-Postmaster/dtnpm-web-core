@@ -14,7 +14,7 @@ import { PeerStatusFallbackInfo } from './ClaPeerConnectivityList';
 import { ClaLiveCockpit } from './ClaLiveCockpit';
 import { ClaConfigTab } from './ClaConfigTab';
 import { ClaPeersScheduleTab } from './ClaPeersScheduleTab';
-import { createDefaultMercuryDraft, postClaAction } from './claHelpers';
+import { createDefaultMercuryDraft, getClaEngineMeta, postClaAction } from './claHelpers';
 
 export type ClaDetailTab = 'live' | 'config' | 'peers';
 
@@ -22,6 +22,7 @@ interface ClaDetailViewProps {
   claName: string;
   isNew?: boolean;
   stationNodeId?: string | null;
+  stationCallsign?: string | null;
   activeTab: ClaDetailTab;
   onTabChange: (tab: ClaDetailTab) => void;
   onBack: () => void;
@@ -45,6 +46,7 @@ export function ClaDetailView({
   claName,
   isNew = false,
   stationNodeId = null,
+  stationCallsign = null,
   activeTab,
   onTabChange,
   onBack,
@@ -72,6 +74,8 @@ export function ClaDetailView({
   );
   const [dirty, setDirty] = useState(false);
   const [otherJsonValid, setOtherJsonValid] = useState(true);
+  const [fieldsValid, setFieldsValid] = useState(true);
+  const [resetSeq, setResetSeq] = useState(0);
   const [newAlias, setNewAlias] = useState('');
   const [nextWindowsUtc, setNextWindowsUtc] = useState<string[]>([]);
   const [validationMsg, setValidationMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -225,9 +229,21 @@ export function ClaDetailView({
         return;
       }
       if (detail) {
-        setDraft(JSON.parse(JSON.stringify(detail.summary.config)));
+        setDraft(
+          JSON.parse(
+            JSON.stringify(
+              detail.summary.config || { name: claName, type: detail.summary.cla_type },
+            ),
+          ),
+        );
         setDirty(false);
+        setOtherJsonValid(true);
+        setFieldsValid(true);
+        setResetSeq((s) => s + 1);
       }
+    } else if (!dirty && nextTab !== activeTab) {
+      setOtherJsonValid(true);
+      setFieldsValid(true);
     }
     onTabChange(nextTab);
   };
@@ -307,13 +323,22 @@ export function ClaDetailView({
     );
   }
 
-  const currentType = (draft.type || detail?.summary.cla_type || 'tcpclv4').toLowerCase();
+  const rawType =
+    typeof draft.type === 'string' && draft.type.trim()
+      ? draft.type
+      : detail?.summary.cla_type || 'tcpclv4';
+  const currentType = String(rawType).toLowerCase();
+  const engineMeta = getClaEngineMeta(currentType);
   const autoTag = autoClaTransportAlias(currentType);
-  const configuredAliases: string[] = Array.isArray(draft.aliases) ? draft.aliases : [];
+  const configuredAliases: string[] = Array.isArray(draft.aliases)
+    ? draft.aliases.filter((raw): raw is string => typeof raw === 'string')
+    : [];
   const effectiveAliases = canonicalClaAliases(currentType, configuredAliases);
   const currentState = liveTelemetry?.state ?? detail?.summary.state ?? 'IDLE_MANUAL';
   const networkLocked = !isNew && isNetworkConfigLocked(currentState);
   const modemStatus = detail?.summary.modem_process;
+  const effectiveTab: ClaDetailTab = isNew && activeTab === 'live' ? 'config' : activeTab;
+  const resolvedInheritedCallsign = detail?.inherited_callsign ?? stationCallsign ?? null;
 
   const addAlias = () => {
     const clean = newAlias.trim().toUpperCase();
@@ -359,11 +384,12 @@ export function ClaDetailView({
             >
               ← Back to CLAs
             </button>
-            <h2 class="text-lg font-black font-mono text-slate-900 dark:text-white">
-              {isNew ? 'New CLA' : draft.name || claName}
+            <h2 class="text-lg font-black font-mono text-slate-900 dark:text-white inline-flex items-center gap-2">
+              <Icon name={engineMeta.icon} size={17} className="text-slate-500 dark:text-slate-400" />
+              <span>{isNew ? 'New CLA' : draft.name || claName}</span>
             </h2>
             {autoTag && (
-              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
+              <span class={`px-2 py-0.5 text-[11px] font-bold rounded ${engineMeta.badgeClasses}`}>
                 {autoTag}
               </span>
             )}
@@ -458,40 +484,43 @@ export function ClaDetailView({
         </div>
       </div>
 
-      {/* 3-Tab Navigation Bar */}
-      {!isNew && (
-        <nav
-          role="tablist"
-          aria-label="CLA detail tabs"
-          class="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 overflow-x-auto"
-        >
-          {(
-            [
-              { id: 'live', icon: 'play' as IconName, label: 'Live Operation' },
-              { id: 'config', icon: 'sliders-horizontal' as IconName, label: 'Configuration & Transport' },
-              { id: 'peers', icon: 'calendar-clock' as IconName, label: 'Peers & Schedule' },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              id={`cla-tab-${t.id}`}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === t.id}
-              aria-controls={`cla-tabpanel-${t.id}`}
-              onClick={() => handleTabSwitch(t.id)}
-              class={`px-4 py-2 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
-                activeTab === t.id
-                  ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs border border-slate-200 dark:border-slate-700'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Icon name={t.icon} size={14} className="mr-1.5" />
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </nav>
-      )}
+      {/* Tab Navigation Bar (3 tabs for existing CLAs; Config + Peers for new CLAs) */}
+      <nav
+        role="tablist"
+        aria-label="CLA detail tabs"
+        class="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 overflow-x-auto"
+      >
+        {(
+          isNew
+            ? [
+                { id: 'config' as const, icon: 'sliders-horizontal' as IconName, label: 'Configuration & Transport' },
+                { id: 'peers' as const, icon: 'calendar-clock' as IconName, label: 'Peers & Schedule' },
+              ]
+            : [
+                { id: 'live' as const, icon: 'play' as IconName, label: 'Live Operation' },
+                { id: 'config' as const, icon: 'sliders-horizontal' as IconName, label: 'Configuration & Transport' },
+                { id: 'peers' as const, icon: 'calendar-clock' as IconName, label: 'Peers & Schedule' },
+              ]
+        ).map((t) => (
+          <button
+            key={t.id}
+            id={`cla-tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === t.id}
+            aria-controls={`cla-tabpanel-${t.id}`}
+            onClick={() => handleTabSwitch(t.id)}
+            class={`px-4 py-2 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
+              effectiveTab === t.id
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs border border-slate-200 dark:border-slate-700'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Icon name={t.icon} size={14} className="mr-1.5" />
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
 
       {validationMsg && (
         <div
@@ -508,11 +537,11 @@ export function ClaDetailView({
 
       {/* Active Tab Content */}
       <div
-        role={isNew ? undefined : 'tabpanel'}
-        id={isNew ? undefined : `cla-tabpanel-${activeTab}`}
-        aria-labelledby={isNew ? undefined : `cla-tab-${activeTab}`}
+        role="tabpanel"
+        id={`cla-tabpanel-${effectiveTab}`}
+        aria-labelledby={`cla-tab-${effectiveTab}`}
       >
-        {!isNew && activeTab === 'live' && detail && (
+        {!isNew && effectiveTab === 'live' && detail && (
           <ClaLiveCockpit
             key={claName}
             detail={detail}
@@ -533,47 +562,52 @@ export function ClaDetailView({
           />
         )}
 
-        {(isNew || activeTab === 'config') && (
+        {effectiveTab === 'config' && (
           <ClaConfigTab
-            key={claName}
+            key={`${claName}-${resetSeq}`}
             draft={draft}
             onChange={handleDraftChange}
             isNew={isNew}
             networkLocked={networkLocked}
-            inheritedCallsign={detail?.inherited_callsign ?? null}
+            inheritedCallsign={resolvedInheritedCallsign}
             stationNodeId={stationNodeId}
             canManageAdmin={canManageAdmin}
             onJsonValidityChange={setOtherJsonValid}
+            onFieldValidityChange={setFieldsValid}
           />
         )}
 
-        {!isNew && activeTab === 'peers' && (
+        {effectiveTab === 'peers' && (
           <ClaPeersScheduleTab
             key={claName}
             draft={draft}
             onChange={handleDraftChange}
             nextWindowsUtc={nextWindowsUtc}
             canManageAdmin={canManageAdmin}
-            onCallNow={async (peer) => {
-              if (
-                dirty &&
-                !window.confirm(
-                  'You have unsaved peer/config changes. Opening a window now uses the saved config. Continue?',
-                )
-              ) {
-                return;
-              }
-              const result = await postClaAction(claName, 'open-window', {
-                peer,
-                duration_sec: 180,
-              });
-              if (!result.ok) {
-                setValidationMsg({ ok: false, text: result.error || 'Call failed' });
-                return;
-              }
-              handleTabSwitch('live');
-              await fetchDetail(true);
-            }}
+            onCallNow={
+              isNew
+                ? undefined
+                : async (peer) => {
+                    if (
+                      dirty &&
+                      !window.confirm(
+                        'You have unsaved peer/config changes. Opening a window now uses the saved config. Continue?',
+                      )
+                    ) {
+                      return;
+                    }
+                    const result = await postClaAction(claName, 'open-window', {
+                      peer,
+                      duration_sec: 180,
+                    });
+                    if (!result.ok) {
+                      setValidationMsg({ ok: false, text: result.error || 'Call failed' });
+                      return;
+                    }
+                    handleTabSwitch('live');
+                    await fetchDetail(true);
+                  }
+            }
           />
         )}
       </div>
@@ -585,7 +619,12 @@ export function ClaDetailView({
             ● Unsaved configuration changes
             {!otherJsonValid && (
               <span class="ml-2 text-red-700 dark:text-red-400">
-                (Fix invalid JSON before saving)
+                (Fix invalid custom configuration syntax before saving)
+              </span>
+            )}
+            {otherJsonValid && !fieldsValid && (
+              <span class="ml-2 text-red-700 dark:text-red-400">
+                (Fix invalid field values before saving)
               </span>
             )}
           </span>
@@ -604,6 +643,9 @@ export function ClaDetailView({
                     ),
                   );
                   setDirty(false);
+                  setOtherJsonValid(true);
+                  setFieldsValid(true);
+                  setResetSeq((s) => s + 1);
                 }
               }}
               class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-600 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
@@ -612,7 +654,7 @@ export function ClaDetailView({
             </button>
             <button
               type="button"
-              disabled={validating || saving || !otherJsonValid}
+              disabled={validating || saving || !otherJsonValid || !fieldsValid}
               onClick={handleValidateDryRun}
               class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-400 text-sky-800 dark:text-sky-200 cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
             >
@@ -620,7 +662,7 @@ export function ClaDetailView({
             </button>
             <button
               type="button"
-              disabled={saving || !otherJsonValid}
+              disabled={saving || !otherJsonValid || !fieldsValid}
               onClick={handleSave}
               class="px-4 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
             >
