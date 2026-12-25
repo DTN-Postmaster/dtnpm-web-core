@@ -320,6 +320,244 @@ test.describe('Bundle Storage Inspector & Multi-Format Viewer', () => {
       await expect(page.locator('h3:has-text("Bundle Inspector")')).not.toBeVisible();
     }
   });
+
+  test('renders full blocks list, unknown block hex dump, and TREB timeline in BundleInspectorModal', async ({ page }) => {
+    const richDetail = {
+      ...mockDetailText,
+      routing_extensions: {
+        hop_count: { count: 2, limit: 10 },
+        treb: {
+          hops: [
+            {
+              node_eid: 'dtn://alpha/',
+              arrival_time_ms: 1700000000000,
+              departure_time_ms: 1700000000120,
+              cla_info: 'tcpclv4',
+            },
+            {
+              node_eid: 'dtn://relay1/',
+              arrival_time_ms: 1700000001000,
+              departure_time_ms: 1700000001450,
+              cla_info: 'hqfbp',
+            },
+          ],
+        },
+      },
+      primary_block: {
+        version: 7,
+        flags: ['do_not_fragment'],
+        crc_type: 'CRC-32C',
+        destination: 'dtn://remote/inbox',
+        source: 'dtn://f4jxq/echo',
+        report_to: 'dtn://f4jxq/',
+        creation_timestamp_ms: 1700000000000,
+        sequence_number: 42,
+        lifetime_ms: 3600000,
+      },
+      blocks: [
+        {
+          block_number: 1,
+          block_type_code: 1,
+          block_type_name: 'Payload',
+          is_known: true,
+          crc_type: 'None',
+          flags: [],
+          data_size: 19,
+          decoded: { size: 19 },
+          hex_dump: null,
+          hex_dump_truncated: false,
+        },
+        {
+          block_number: 2,
+          block_type_code: 201,
+          block_type_name: 'TREB (Traceroute)',
+          is_known: true,
+          crc_type: 'CRC-16',
+          flags: ['must_replicate'],
+          data_size: 64,
+          decoded: { hops: [{ node_eid: 'dtn://alpha/' }, { node_eid: 'dtn://relay1/' }] },
+          hex_dump: '00000000: a1 01 82 ...',
+          hex_dump_truncated: false,
+        },
+        {
+          block_number: 3,
+          block_type_code: 242,
+          block_type_name: 'Unknown',
+          is_known: false,
+          crc_type: 'None',
+          flags: ['report_on_failure'],
+          data_size: 4,
+          decoded: null,
+          hex_dump: '00000000: de ad be ef                                      ....',
+          hex_dump_truncated: false,
+        },
+      ],
+    };
+
+    await page.route('**/api/v1/bundles*', async (route) => {
+      const url = new URL(route.request().url());
+      const id = url.searchParams.get('id');
+      if (id) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(richDetail),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockBundles),
+      });
+    });
+
+    await page.goto('/#/station/bundles');
+    await page.locator('button:has-text("Inspect")').first().click();
+
+    await expect(page.locator('[data-testid="treb-path-section"]')).toBeVisible();
+    await expect(page.locator('[data-testid="treb-path-section"]')).toContainText('dtn://alpha/');
+    await expect(page.locator('[data-testid="treb-path-section"]')).toContainText('tcpclv4');
+    await expect(page.locator('[data-testid="treb-path-section"]')).toContainText('hqfbp');
+
+    await expect(page.locator('[data-testid="bundle-blocks-section"]')).toBeVisible();
+    await expect(page.locator('[data-testid="bundle-block-0"]')).toContainText('Primary Block (BPv7)');
+    await expect(page.locator('[data-testid="bundle-block-3"]')).toContainText('Type 242');
+    await expect(page.locator('[data-testid="bundle-block-3"]')).toContainText('Unknown Block');
+    await expect(page.locator('[data-testid="bundle-block-hex-3"]')).toContainText('de ad be ef');
+  });
+
+  test('opens BundleInspectorModal from FilesView and ChatView', async ({ page }) => {
+    await page.route('**/api/files/v1', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            id: '[dtn://f4jxq/, 1000, 0]',
+            source_eid: 'dtn://f4jxq/files',
+            destination_eid: 'dtn://remote/files',
+            creation_timestamp: 1000,
+            lifetime_secs: 3600,
+            expiry_timestamp: Date.now() + 3600000,
+            size: 19,
+            payload_path: '/tmp/test.txt',
+            mime_type: 'text/plain',
+            is_sticky: false,
+            is_read: false,
+            created_at: '2026-11-04T12:00:00Z',
+          },
+        ]),
+      });
+    });
+
+    await page.route('**/api/files/v1/*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          bundle: {
+            id: '[dtn://f4jxq/, 1000, 0]',
+            source_eid: 'dtn://f4jxq/files',
+            destination_eid: 'dtn://remote/files',
+            creation_timestamp: 1000,
+            lifetime_secs: 3600,
+            expiry_timestamp: Date.now() + 3600000,
+            size: 19,
+            payload_path: '/tmp/test.txt',
+            mime_type: 'text/plain',
+            is_sticky: false,
+            is_read: true,
+            created_at: '2026-11-04T12:00:00Z',
+          },
+          payload_preview: 'File text preview',
+          hex_dump: '00000000: 46 69 6c 65',
+          hex_dump_truncated: false,
+          file_missing: false,
+        }),
+      });
+    });
+
+    await page.route('**/api/chat/v1/conversations', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            peer: 'dtn://remote/chat',
+            last_message: 'Hi from chat',
+            last_direction: 'inbound',
+            last_status: 'received',
+            last_timestamp: 1000,
+            last_created_at: '2026-11-04T12:00:00Z',
+            unread_count: 0,
+            total_messages: 1,
+          },
+        ]),
+      });
+    });
+
+    await page.route('**/api/chat/v1/messages*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            id: '[dtn://f4jxq/, 1000, 0]',
+            conversation_peer: 'dtn://remote/chat',
+            sender_eid: 'dtn://remote/chat',
+            recipient_eid: 'dtn://f4jxq/chat',
+            content: 'Hi from chat',
+            direction: 'inbound',
+            status: 'received',
+            is_read: true,
+            timestamp: 1000,
+            created_at: '2026-11-04T12:00:00Z',
+          },
+        ]),
+      });
+    });
+
+    // 1. FilesView list-card Inspect button -> modal without navigating into Level 2 detail
+    await page.goto('/#/files');
+    await page.locator('[data-testid="inspect-file-card-bundle-btn"]').first().click();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).toBeVisible();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).toContainText('Hello Hamradio DTN!');
+    await page.locator('button[aria-label="Close modal"]').click();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).not.toBeVisible();
+    await expect(page.locator('h1:has-text("File Bundles")')).toBeVisible();
+
+    // 2. FilesView Level 2 detail: shared BundlePayloadViewer + Inspect Bundle button -> modal
+    await page.locator('[role="button"]:has-text("dtn://f4jxq/files")').first().click();
+    await expect(page.locator('text=File text preview')).toBeVisible();
+    await page.locator('button:has-text("Hex Dump")').click();
+    await expect(page.locator('pre[data-testid="binary-hex-dump"]')).toContainText('46 69 6c 65');
+
+    await page.locator('[data-testid="inspect-file-bundle-btn"]').click();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).toBeVisible();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).toContainText('Hello Hamradio DTN!');
+    await page.locator('button[aria-label="Close modal"]').click();
+
+    // 3. ChatView: inspect button on message bubble -> modal
+    await page.goto('/#/chat');
+    await page.locator('text=dtn://remote/chat').first().click();
+    await page.locator('[data-testid="inspect-chat-bundle-btn"]').first().click();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).toBeVisible();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).toContainText('Hello Hamradio DTN!');
+  });
+
+  test('stacked delete confirmation Escape only closes Delete modal, keeping BundleInspectorModal open', async ({ page }) => {
+    await page.goto('/#/station/bundles');
+    await page.locator('button:has-text("Inspect")').first().click();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).toBeVisible();
+
+    await page.locator('button:has-text("Delete from Storage")').click();
+    await expect(page.locator('h3:has-text("Delete Bundle?")')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('h3:has-text("Delete Bundle?")')).not.toBeVisible();
+    await expect(page.locator('[data-testid="bundle-inspector-modal"]')).toBeVisible();
+  });
 });
 
 test.describe('sanitizeAudioMimeType helper', () => {
