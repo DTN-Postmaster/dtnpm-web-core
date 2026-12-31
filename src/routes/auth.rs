@@ -6,6 +6,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use dtnpm_core::config::{AuthMode, parse_duration_secs};
 use dtnpm_core::iam::{Capabilities, ContextInput, UserInput};
+use dtnpm_core::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -28,7 +29,8 @@ pub struct AuthMeResponse {
 #[derive(Debug, Deserialize)]
 pub struct LoginRequest {
     pub username: String,
-    pub password: String,
+    #[serde(deserialize_with = "crate::routes::deserialize_secret_string")]
+    pub password: SecretString,
 }
 
 fn build_auth_me(ctx: &ModuleContext, user: &UserInput, client_ip: &str) -> AuthMeResponse {
@@ -117,7 +119,7 @@ pub async fn login(
 
     match ctx
         .internal_storage
-        .verify_iam_user_password(&req.username, &req.password)
+        .verify_iam_user_password(&req.username, req.password.expose_secret())
     {
         Ok(Some(user_rec)) => {
             ctx.login_rate_limiter.record_success(&client_ip);
@@ -189,7 +191,9 @@ pub async fn logout(
     client_ip_ext: Option<Extension<ClientIpAddress>>,
 ) -> Response {
     if let Some(session_id) = extract_session_cookie(&headers) {
-        let _ = ctx.internal_storage.delete_iam_session(&session_id);
+        let _ = ctx
+            .internal_storage
+            .delete_iam_session(session_id.expose_secret());
     }
 
     let client_ip = match client_ip_ext {
@@ -209,4 +213,22 @@ pub async fn logout(
         resp.headers_mut().insert(header::SET_COOKIE, hdr_val);
     }
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LoginRequest;
+    use dtnpm_core::ExposeSecret;
+
+    #[test]
+    fn test_login_request_redacts_password_in_debug() {
+        let req: LoginRequest =
+            serde_json::from_str(r#"{"username":"f4klo","password":"top-secret-password-42"}"#)
+                .expect("deserialize login request");
+        assert_eq!(req.username, "f4klo");
+        assert_eq!(req.password.expose_secret(), "top-secret-password-42");
+        let dbg = format!("{req:?}");
+        assert!(!dbg.contains("top-secret-password-42"));
+        assert!(dbg.contains("REDACTED"));
+    }
 }

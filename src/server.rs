@@ -16,7 +16,14 @@ use crate::audio::VoiceCodecCapabilities;
 use crate::context::ModuleContext;
 use crate::module::{ModuleDescriptor, WebModule};
 use crate::routes;
+use dtnpm_core::ExposeSecret;
 use dtnpm_core::config::{AuthConfig, AuthMode};
+use dtnpm_core::secure_fs::{open_regular_nofollow, read_secret_file};
+
+/// Maximum TLS certificate chain PEM size accepted from disk (1 MiB).
+const MAX_TLS_CERT_BYTES: u64 = 1024 * 1024;
+/// Maximum TLS private key PEM size accepted from disk (64 KiB).
+const MAX_TLS_KEY_BYTES: u64 = 64 * 1024;
 
 /// Backwards-compatible alias for handler state type.
 pub type AppState = ModuleContext;
@@ -276,6 +283,37 @@ pub fn create_router(ctx: ModuleContext, modules: Vec<Arc<dyn WebModule>>) -> Ro
         .layer(cors)
 }
 
+fn read_bounded_regular_bytes(path: &std::path::Path, max_bytes: u64) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+
+    let file = open_regular_nofollow(path)
+        .map_err(|e| anyhow::anyhow!("Failed to open {}: {e}", path.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| anyhow::anyhow!("Failed to inspect {}: {e}", path.display()))?;
+    if meta.len() > max_bytes {
+        anyhow::bail!(
+            "File '{}' exceeds maximum allowed size of {} bytes",
+            path.display(),
+            max_bytes
+        );
+    }
+
+    let mut buf = Vec::new();
+    let limit = max_bytes.saturating_add(1);
+    file.take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|e| anyhow::anyhow!("Failed to read {}: {e}", path.display()))?;
+    if (buf.len() as u64) > max_bytes {
+        anyhow::bail!(
+            "File '{}' exceeds maximum allowed size of {} bytes",
+            path.display(),
+            max_bytes
+        );
+    }
+    Ok(buf)
+}
+
 fn load_tls_acceptor(
     cert_path: &std::path::Path,
     key_path: &std::path::Path,
@@ -283,16 +321,19 @@ fn load_tls_acceptor(
     use rustls_pki_types::pem::PemObject;
     use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
-    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(cert_path)
-        .map_err(|e| anyhow::anyhow!("Failed to read TLS cert {}: {e}", cert_path.display()))?
+    let cert_bytes = read_bounded_regular_bytes(cert_path, MAX_TLS_CERT_BYTES)
+        .map_err(|e| anyhow::anyhow!("Failed to read TLS cert {}: {e}", cert_path.display()))?;
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&cert_bytes)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| anyhow::anyhow!("Invalid TLS cert PEM {}: {e}", cert_path.display()))?;
     if certs.is_empty() {
         anyhow::bail!("No certificates found in {}", cert_path.display());
     }
 
-    let key = PrivateKeyDer::from_pem_file(key_path)
+    let key_pem = read_secret_file(key_path, MAX_TLS_KEY_BYTES)
         .map_err(|e| anyhow::anyhow!("Failed to read TLS key {}: {e}", key_path.display()))?;
+    let key = PrivateKeyDer::from_pem_slice(key_pem.expose_secret().as_bytes())
+        .map_err(|e| anyhow::anyhow!("Invalid TLS key PEM {}: {e}", key_path.display()))?;
 
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut tls_config = rustls::ServerConfig::builder_with_provider(provider)
@@ -586,5 +627,51 @@ mod tests {
             .await
             .expect("AuthMode::Proxy on 0.0.0.0:0 must be allowed");
         handle.abort();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_load_tls_acceptor_rejects_symlinks_and_oversized_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let real_cert = dir.path().join("cert.pem");
+        let real_key = dir.path().join("key.pem");
+        let link_cert = dir.path().join("cert_link.pem");
+        let link_key = dir.path().join("key_link.pem");
+        std::fs::write(&real_cert, b"not-a-valid-cert").expect("write cert");
+        std::fs::write(&real_key, b"not-a-valid-key").expect("write key");
+        std::os::unix::fs::symlink(&real_cert, &link_cert).expect("symlink cert");
+        std::os::unix::fs::symlink(&real_key, &link_key).expect("symlink key");
+
+        let err_cert = load_tls_acceptor(&link_cert, &real_key)
+            .err()
+            .expect("symlink cert must be rejected");
+        assert!(err_cert.to_string().contains("Failed to read TLS cert"));
+
+        let oversized_cert = dir.path().join("huge_cert.pem");
+        std::fs::write(
+            &oversized_cert,
+            vec![b'A'; (MAX_TLS_CERT_BYTES + 16) as usize],
+        )
+        .expect("write huge cert");
+        let err_huge = load_tls_acceptor(&oversized_cert, &real_key)
+            .err()
+            .expect("oversized cert must be rejected");
+        assert!(
+            err_huge
+                .to_string()
+                .contains("exceeds maximum allowed size")
+        );
+
+        // Empty cert fails before key; test key symlink directly via read_secret_file path
+        let fifo_path = dir.path().join("cert.fifo");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo_path)
+            .status()
+            .expect("mkfifo");
+        assert!(status.success());
+        let err_fifo = load_tls_acceptor(&fifo_path, &link_key)
+            .err()
+            .expect("FIFO cert must be rejected without blocking");
+        assert!(err_fifo.to_string().contains("not a regular file"));
     }
 }

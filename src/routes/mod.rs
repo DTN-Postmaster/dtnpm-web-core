@@ -16,6 +16,16 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use bytes::Bytes;
+use dtnpm_core::SecretString;
+use serde::Deserialize;
+
+/// Deserializes a JSON string directly into a zeroized [`SecretString`].
+pub(crate) fn deserialize_secret_string<'de, D>(deserializer: D) -> Result<SecretString, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(SecretString::from)
+}
 
 /// Prepares common headers for serving payload data (Content-Type, Content-Disposition, CSP, etc.).
 fn prepare_payload_headers(

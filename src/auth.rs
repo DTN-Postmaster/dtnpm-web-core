@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use dtnpm_core::config::AuthMode;
 use dtnpm_core::iam::{ContextInput, RegoInput, RequestInput, UserInput};
 use dtnpm_core::internal_storage::InternalStorage;
+use dtnpm_core::{ExposeSecret, SecretString};
 use ipnet::IpNet;
 use serde_json::json;
 use subtle::ConstantTimeEq;
@@ -167,8 +168,8 @@ pub(crate) fn is_ip_trusted(ip: IpAddr, trusted_proxies: &[String]) -> bool {
     false
 }
 
-/// Extracts `dtnpm_session` from HTTP `Cookie` headers.
-pub fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
+/// Extracts `dtnpm_session` from HTTP `Cookie` headers as a zeroized [`SecretString`].
+pub fn extract_session_cookie(headers: &HeaderMap) -> Option<SecretString> {
     for value in headers.get_all(header::COOKIE) {
         let Ok(cookie_str) = value.to_str() else {
             continue;
@@ -178,7 +179,7 @@ pub fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
             if let Some(val) = trimmed.strip_prefix(&format!("{SESSION_COOKIE_NAME}=")) {
                 let tok = val.trim();
                 if !tok.is_empty() {
-                    return Some(tok.to_string());
+                    return Some(SecretString::from(tok.to_string()));
                 }
             }
         }
@@ -186,17 +187,17 @@ pub fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-fn extract_bearer_token(headers: &HeaderMap) -> Option<String> {
+fn extract_bearer_token(headers: &HeaderMap) -> Option<SecretString> {
     let auth = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
     if let Some(rest) = auth.strip_prefix("Bearer ") {
         let t = rest.trim();
         if !t.is_empty() {
-            return Some(t.to_string());
+            return Some(SecretString::from(t.to_string()));
         }
     } else if let Some(rest) = auth.strip_prefix("bearer ") {
         let t = rest.trim();
         if !t.is_empty() {
-            return Some(t.to_string());
+            return Some(SecretString::from(t.to_string()));
         }
     }
     None
@@ -204,7 +205,9 @@ fn extract_bearer_token(headers: &HeaderMap) -> Option<String> {
 
 fn resolve_local_user(headers: &HeaderMap, ctx: &ModuleContext) -> UserInput {
     if let Some(session_id) = extract_session_cookie(headers)
-        && let Ok(Some(session)) = ctx.internal_storage.get_valid_iam_session(&session_id)
+        && let Ok(Some(session)) = ctx
+            .internal_storage
+            .get_valid_iam_session(session_id.expose_secret())
     {
         return UserInput {
             authenticated: true,
@@ -215,7 +218,7 @@ fn resolve_local_user(headers: &HeaderMap, ctx: &ModuleContext) -> UserInput {
     }
 
     if let Some(raw_token) = extract_bearer_token(headers) {
-        let cand_bytes = raw_token.as_bytes();
+        let cand_bytes = raw_token.expose_secret().as_bytes();
         let mut matched_static: Option<(String, String)> = None;
         for entry in &ctx.config.grpc.auth.tokens {
             let entry_bytes = entry.token.as_bytes();
@@ -235,7 +238,10 @@ fn resolve_local_user(headers: &HeaderMap, ctx: &ModuleContext) -> UserInput {
             };
         }
 
-        if let Ok(Some(tok)) = ctx.internal_storage.verify_iam_api_token(&raw_token) {
+        if let Ok(Some(tok)) = ctx
+            .internal_storage
+            .verify_iam_api_token(raw_token.expose_secret())
+        {
             return UserInput {
                 authenticated: true,
                 username: tok.name,
@@ -474,8 +480,37 @@ pub async fn pbac_middleware(
 
 #[cfg(test)]
 mod tests {
-    use super::{LoginRateLimiter, MAX_RATE_LIMIT_ENTRIES, validate_cookie_csrf};
+    use super::{
+        LoginRateLimiter, MAX_RATE_LIMIT_ENTRIES, extract_bearer_token, extract_session_cookie,
+        validate_cookie_csrf,
+    };
     use axum::http::{HeaderMap, HeaderValue, Method, header};
+    use dtnpm_core::ExposeSecret;
+
+    #[test]
+    fn test_session_cookie_and_bearer_token_are_redacted_in_debug() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("other=1; dtnpm_session=sess-secret-998877"),
+        );
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer api-secret-112233"),
+        );
+
+        let cookie = extract_session_cookie(&headers).expect("session cookie");
+        assert_eq!(cookie.expose_secret(), "sess-secret-998877");
+        let cookie_dbg = format!("{cookie:?}");
+        assert!(!cookie_dbg.contains("sess-secret-998877"));
+        assert!(cookie_dbg.contains("REDACTED"));
+
+        let bearer = extract_bearer_token(&headers).expect("bearer token");
+        assert_eq!(bearer.expose_secret(), "api-secret-112233");
+        let bearer_dbg = format!("{bearer:?}");
+        assert!(!bearer_dbg.contains("api-secret-112233"));
+        assert!(bearer_dbg.contains("REDACTED"));
+    }
 
     #[test]
     fn test_validate_cookie_csrf_blocks_cross_site_and_mismatched_origin() {
