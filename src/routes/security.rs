@@ -48,11 +48,14 @@ pub async fn update_policy(
             )
                 .into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Failed to update policy: {e}") })),
-        )
-            .into_response(),
+        Err(e) => {
+            tracing::error!("Failed to update BPSec verification policy: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to update security policy" })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -100,11 +103,14 @@ pub async fn add_key(
             );
             (StatusCode::CREATED, Json(info)).into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Failed to add key: {e}") })),
-        )
-            .into_response(),
+        Err(e) => {
+            tracing::error!("Failed to add BPSec key: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to add security key" })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -127,11 +133,14 @@ pub async fn delete_key(
             Json(json!({ "error": "Key not found" })),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Failed to delete key: {e}") })),
-        )
-            .into_response(),
+        Err(e) => {
+            tracing::error!(key_id = %id, "Failed to delete BPSec key: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to delete security key" })),
+            )
+                .into_response()
+        }
     }
 }
 

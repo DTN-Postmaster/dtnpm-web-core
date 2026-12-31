@@ -373,6 +373,19 @@ pub async fn start_web_server(
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     validate_web_auth_exposure(&ctx.config.auth, listen_addr)?;
     let tls_cfg = ctx.config.tls.clone();
+    let max_tls_connections = ctx
+        .config
+        .web
+        .as_ref()
+        .map_or(256, |w| w.max_tls_connections)
+        .max(1);
+    let tls_handshake_timeout = std::time::Duration::from_secs(
+        ctx.config
+            .web
+            .as_ref()
+            .map_or(10, |w| w.tls_handshake_timeout_secs)
+            .max(1),
+    );
     let app = create_router(ctx, modules);
     let listener = tokio::net::TcpListener::bind(listen_addr).await?;
 
@@ -384,20 +397,47 @@ pub async fn start_web_server(
             anyhow::anyhow!("[tls] enabled = true requires [tls].key_path to be configured")
         })?;
         let acceptor = load_tls_acceptor(cert_path, key_path)?;
-        info!("Axum HTTPS (TLS) web server listening on https://{listen_addr}");
+        let tls_semaphore = Arc::new(tokio::sync::Semaphore::new(max_tls_connections));
+        info!(
+            max_tls_connections,
+            tls_handshake_timeout_secs = tls_handshake_timeout.as_secs(),
+            "Axum HTTPS (TLS) web server listening on https://{listen_addr}"
+        );
 
         let handle = tokio::spawn(async move {
             loop {
                 match listener.accept().await {
                     Ok((stream, peer_addr)) => {
+                        let Ok(permit) = tls_semaphore.clone().try_acquire_owned() else {
+                            tracing::warn!(
+                                peer = %peer_addr,
+                                max_tls_connections,
+                                "TLS connection limit reached; dropping excess connection"
+                            );
+                            drop(stream);
+                            continue;
+                        };
                         let _ = stream.set_nodelay(true);
                         let acceptor = acceptor.clone();
                         let app_clone = app.clone();
                         tokio::spawn(async move {
-                            let tls_stream = match acceptor.accept(stream).await {
-                                Ok(s) => s,
-                                Err(e) => {
+                            let _permit = permit;
+                            let tls_stream = match tokio::time::timeout(
+                                tls_handshake_timeout,
+                                acceptor.accept(stream),
+                            )
+                            .await
+                            {
+                                Ok(Ok(s)) => s,
+                                Ok(Err(e)) => {
                                     tracing::debug!("TLS handshake error from {peer_addr}: {e}");
+                                    return;
+                                }
+                                Err(_) => {
+                                    tracing::debug!(
+                                        "TLS handshake timed out from {peer_addr} after {}s",
+                                        tls_handshake_timeout.as_secs()
+                                    );
                                     return;
                                 }
                             };
@@ -422,6 +462,7 @@ pub async fn start_web_server(
                     }
                     Err(e) => {
                         tracing::error!("TLS accept error: {e}");
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                     }
                 }
             }
@@ -673,5 +714,112 @@ mod tests {
             .err()
             .expect("FIFO cert must be rejected without blocking");
         assert!(err_fifo.to_string().contains("not a regular file"));
+    }
+
+    #[tokio::test]
+    async fn test_tls_handshake_timeout_and_max_connections_cap() {
+        use std::time::{Duration, Instant};
+        use tokio::io::AsyncReadExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cert_path = dir.path().join("cert.pem");
+        let key_path = dir.path().join("key.pem");
+
+        let status = std::process::Command::new("openssl")
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:prime256v1",
+                "-nodes",
+                "-keyout",
+            ])
+            .arg(&key_path)
+            .arg("-out")
+            .arg(&cert_path)
+            .args(["-subj", "/CN=localhost", "-days", "1"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("invoke openssl to generate ephemeral test cert");
+        assert!(status.success(), "openssl cert generation failed");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))
+                .expect("chmod 0600 key");
+        }
+
+        let probe_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind ephemeral port");
+        let listen_addr = probe_listener.local_addr().expect("local addr");
+        drop(probe_listener);
+
+        let mut cfg = dtnpm_core::config::HamConfig::default();
+        cfg.storage.in_memory = true;
+        cfg.auth.mode = AuthMode::None;
+        cfg.tls.enabled = true;
+        cfg.tls.cert_path = Some(cert_path);
+        cfg.tls.key_path = Some(key_path);
+        cfg.web = Some(dtnpm_core::config::WebConfig {
+            address: listen_addr,
+            max_tls_connections: 1,
+            tls_handshake_timeout_secs: 1,
+            ..Default::default()
+        });
+
+        let srv = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg)
+            .build()
+            .await
+            .expect("build test server");
+
+        let handle = start_web_server(srv.ctx, Vec::new(), listen_addr)
+            .await
+            .expect("start TLS web server");
+
+        // 1. Silent TCP connection must be closed by TLS handshake timeout (~1s)
+        let mut conn1 = tokio::net::TcpStream::connect(listen_addr)
+            .await
+            .expect("connect conn1");
+        let t0 = Instant::now();
+        let mut buf = [0u8; 16];
+        let read_res = tokio::time::timeout(Duration::from_secs(3), conn1.read(&mut buf)).await;
+        let elapsed = t0.elapsed();
+        assert!(
+            read_res.is_ok(),
+            "silent TLS socket was not closed within 3s (missing handshake timeout)"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(700) && elapsed < Duration::from_secs(3),
+            "expected ~1s TLS handshake timeout, got {elapsed:?}"
+        );
+
+        // 2. With max_tls_connections = 1, a second concurrent TCP connection must be rejected
+        // immediately while the first holds the sole permit.
+        let mut conn2 = tokio::net::TcpStream::connect(listen_addr)
+            .await
+            .expect("connect conn2");
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        let mut conn3 = tokio::net::TcpStream::connect(listen_addr)
+            .await
+            .expect("connect conn3");
+        let t_cap = Instant::now();
+        let cap_res = tokio::time::timeout(Duration::from_millis(500), conn3.read(&mut buf)).await;
+        assert!(
+            cap_res.is_ok(),
+            "excess TLS connection over max_tls_connections=1 was not immediately closed (elapsed {:?})",
+            t_cap.elapsed()
+        );
+        // Ensure conn2 itself eventually times out and frees its permit
+        let conn2_res = tokio::time::timeout(Duration::from_secs(3), conn2.read(&mut buf)).await;
+        assert!(conn2_res.is_ok(), "conn2 should time out after ~1s");
+
+        handle.abort();
     }
 }

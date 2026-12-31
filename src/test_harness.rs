@@ -48,6 +48,7 @@ impl TestServerBuilder {
         config.web = Some(WebConfig {
             address: SocketAddr::from(([127, 0, 0, 1], 0)),
             static_dir: std::path::PathBuf::from("ui/dist"),
+            ..Default::default()
         });
         Self {
             config,

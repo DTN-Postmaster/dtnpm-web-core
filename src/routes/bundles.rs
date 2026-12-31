@@ -1,10 +1,11 @@
 //! Bundle creation and injection endpoint handler.
 
 use axum::Json;
-use axum::extract::{FromRequest, Multipart, Request, State};
+use axum::extract::{Extension, FromRequest, Multipart, Request, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use bytes::Bytes;
+use dtnpm_core::config::AuthMode;
 use dtnpm_core::normalize_eid;
 use hardy_bpv7::builder::Builder;
 use hardy_bpv7::creation_timestamp::CreationTimestamp;
@@ -13,6 +14,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::ModuleContext as AppState;
+use crate::auth::AuthenticatedUser;
 
 /// JSON payload structure for sending a bundle.
 #[derive(Debug, Deserialize)]
@@ -46,9 +48,38 @@ struct BundleInjectionParams {
     payload_bytes: Vec<u8>,
 }
 
+fn source_eid_belongs_to_local_node(source_eid: &Eid, local_node_id: &str) -> bool {
+    let norm_local = normalize_eid(local_node_id);
+    let Ok(local_eid) = norm_local.parse::<Eid>() else {
+        return false;
+    };
+    match (source_eid, &local_eid) {
+        (
+            Eid::Dtn {
+                node_name: src_node,
+                ..
+            },
+            Eid::Dtn {
+                node_name: local_node,
+                ..
+            },
+        ) => src_node
+            .node_name
+            .eq_ignore_ascii_case(&local_node.node_name),
+        (
+            Eid::Ipn { fqnn: src_fqnn, .. },
+            Eid::Ipn {
+                fqnn: local_fqnn, ..
+            },
+        ) => src_fqnn == local_fqnn,
+        _ => false,
+    }
+}
+
 async fn build_and_inject_bundle(
     state: &AppState,
     params: BundleInjectionParams,
+    is_admin: bool,
 ) -> Result<serde_json::Value, (StatusCode, String)> {
     let BundleInjectionParams {
         destination_str,
@@ -103,6 +134,16 @@ async fn build_and_inject_bundle(
             )
         })?
     };
+
+    if !is_admin
+        && state.config.auth.mode != AuthMode::None
+        && !source_eid_belongs_to_local_node(&source_eid, &state.config.node_id)
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Source EID must belong to the local station node".to_string(),
+        ));
+    }
 
     let voice_encoding = crate::audio::parse_voice_encoding(
         voice_codec.as_deref(),
@@ -300,7 +341,18 @@ async fn read_voice_multipart(
 }
 
 /// Handler for `POST /api/v1/bundles` supporting both JSON and multipart/form-data.
-pub async fn send_bundle(State(state): State<AppState>, request: Request) -> impl IntoResponse {
+pub async fn send_bundle(
+    State(state): State<AppState>,
+    user_ext: Option<Extension<AuthenticatedUser>>,
+    request: Request,
+) -> impl IntoResponse {
+    let is_admin = state.config.auth.mode == AuthMode::None
+        || user_ext
+            .as_ref()
+            .is_some_and(|Extension(AuthenticatedUser(u))| {
+                u.authenticated && u.roles.iter().any(|r| r == "Admin")
+            });
+
     let content_type = request
         .headers()
         .get(axum::http::header::CONTENT_TYPE)
@@ -408,7 +460,7 @@ pub async fn send_bundle(State(state): State<AppState>, request: Request) -> imp
         }
     };
 
-    match build_and_inject_bundle(&state, params).await {
+    match build_and_inject_bundle(&state, params, is_admin).await {
         Ok(res) => (StatusCode::CREATED, Json(res)).into_response(),
         Err((code, err)) => (code, Json(json!({ "error": err }))).into_response(),
     }
@@ -428,6 +480,14 @@ fn build_voice_preview_response(
     headers.insert(
         axum::http::header::CACHE_CONTROL,
         axum::http::HeaderValue::from_static("no-store"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_DISPOSITION,
+        axum::http::HeaderValue::from_static("inline; filename=\"voice_preview.bin\""),
     );
     if let Ok(hv) = axum::http::HeaderValue::from_str(&encoded_size.to_string()) {
         headers.insert(axum::http::HeaderName::from_static("x-encoded-size"), hv);
@@ -512,6 +572,13 @@ pub async fn preview_voice_bundle(State(state): State<AppState>, multipart: Mult
             let remuxed = maybe_remux_webm_to_ogg(payload).await;
             let size = remuxed.len();
             let (mime, _) = dtnpm_core::bundle_inspector::infer_mime_type(&remuxed);
+            if !(mime.starts_with("audio/") || mime == "video/webm" || mime == "video/ogg") {
+                return (
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    Json(json!({ "error": "Unsupported media type for voice preview" })),
+                )
+                    .into_response();
+            }
             build_voice_preview_response(remuxed, mime, size, mime)
         }
     }
@@ -1096,6 +1163,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn preview_voice_bundle_rejects_svg_xss_and_sets_csp_sandbox_on_audio() {
+        let srv = TestServerBuilder::new()
+            .node_id("dtn://stata/")
+            .callsign("STATA")
+            .build()
+            .await
+            .expect("test server");
+
+        let build_raw_multipart = |filename: &str, content_type: &str, payload: &[u8]| {
+            let boundary = "----dtnpmxssboundary";
+            let mut body = Vec::new();
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+            body.extend_from_slice(payload);
+            body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+            (format!("multipart/form-data; boundary={boundary}"), body)
+        };
+
+        // 1. SVG payload without voice_codec must be rejected with 415 UNSUPPORTED_MEDIA_TYPE
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>";
+        let (ct_svg, body_svg) = build_raw_multipart("evil.svg", "image/svg+xml", svg);
+        let req_svg = axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/v1/bundles/voice-preview")
+            .header(axum::http::header::CONTENT_TYPE, ct_svg)
+            .body(axum::body::Body::from(body_svg))
+            .unwrap();
+        let res_svg = srv.oneshot(req_svg).await;
+        assert_eq!(
+            res_svg.status(),
+            axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+
+        // 2. Valid WAV audio stream without voice_codec must succeed with sandbox CSP + inline disposition
+        let wav = crate::audio::tests::synthetic_wav_sine(0.25, 8000);
+        let (ct_wav, body_wav) = build_raw_multipart("voice.wav", "audio/wav", &wav);
+        let req_wav = axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/v1/bundles/voice-preview")
+            .header(axum::http::header::CONTENT_TYPE, ct_wav)
+            .body(axum::body::Body::from(body_wav))
+            .unwrap();
+        let res_wav = srv.oneshot(req_wav).await;
+        assert_eq!(res_wav.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            res_wav
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("audio/wav")
+        );
+        assert_eq!(
+            res_wav
+                .headers()
+                .get(axum::http::header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some("default-src 'none'; sandbox")
+        );
+        assert_eq!(
+            res_wav
+                .headers()
+                .get(axum::http::header::CONTENT_DISPOSITION)
+                .and_then(|v| v.to_str().ok()),
+            Some("inline; filename=\"voice_preview.bin\"")
+        );
+    }
+
+    #[tokio::test]
     async fn retained_bundle_fallback_serves_full_blocks_and_expires() {
         use hardy_bpv7::block;
         use hardy_bpv7::builder::Builder;
@@ -1274,6 +1413,67 @@ mod tests {
         assert_eq!(del_res.status(), axum::http::StatusCode::OK);
         let after_del = srv.get(&url).await;
         assert_eq!(after_del.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn operator_cannot_spoof_foreign_source_eid_but_admin_can() {
+        use axum::body::Body;
+        use axum::extract::ConnectInfo;
+        use axum::http::{Method, Request, StatusCode, header};
+        use dtnpm_core::config::{AuthMode, HamConfig, ProxyAuthConfig};
+        use std::net::SocketAddr;
+
+        let mut cfg = HamConfig {
+            callsign: Some("STATA".to_string()),
+            node_id: "dtn://stata/".to_string(),
+            ..Default::default()
+        };
+        cfg.auth.mode = AuthMode::Proxy;
+        cfg.auth.admin_users = vec!["alice".to_string()];
+        cfg.auth.proxy = ProxyAuthConfig {
+            header_user: "Remote-User".to_string(),
+            header_groups: "Remote-Groups".to_string(),
+            trusted_proxies: vec!["127.0.0.1/32".to_string()],
+        };
+
+        let srv = TestServerBuilder::new()
+            .with_config(cfg)
+            .build()
+            .await
+            .expect("test server");
+
+        let peer: SocketAddr = "127.0.0.1:42200".parse().unwrap();
+        let send_as = |user: &str, source: &str| {
+            let mut req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/bundles")
+                .header("Remote-User", user)
+                .header("Sec-Fetch-Site", "same-origin")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "source": source,
+                        "destination": "dtn://statb/chat",
+                        "payload": "hello"
+                    })
+                    .to_string(),
+                ))
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(peer));
+            req
+        };
+
+        // 1. Operator attempting to spoof foreign source EID -> 403 FORBIDDEN
+        let op_foreign = srv.oneshot(send_as("bob", "dtn://foreign/chat")).await;
+        assert_eq!(op_foreign.status(), StatusCode::FORBIDDEN);
+
+        // 2. Operator using local station source EID -> 201 CREATED
+        let op_local = srv.oneshot(send_as("bob", "dtn://stata/chat")).await;
+        assert_eq!(op_local.status(), StatusCode::CREATED);
+
+        // 3. Admin using foreign source EID -> 201 CREATED
+        let adm_foreign = srv.oneshot(send_as("alice", "dtn://foreign/chat")).await;
+        assert_eq!(adm_foreign.status(), StatusCode::CREATED);
     }
 
     fn urlencoding_simple(s: &str) -> String {

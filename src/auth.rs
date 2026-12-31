@@ -32,6 +32,10 @@ pub struct AuthenticatedUser(pub UserInput);
 #[derive(Debug, Clone)]
 pub struct ClientIpAddress(pub String);
 
+/// Direct TCP peer IP address inserted into HTTP request extensions by [`pbac_middleware`].
+#[derive(Debug, Clone, Copy)]
+pub struct PeerIpAddress(pub IpAddr);
+
 #[derive(Debug, Clone)]
 struct AttemptRecord {
     failures: u32,
@@ -254,15 +258,64 @@ fn resolve_local_user(headers: &HeaderMap, ctx: &ModuleContext) -> UserInput {
     UserInput::default()
 }
 
-fn extract_host_only(host_hdr: &str) -> Option<String> {
-    let trimmed = host_hdr.trim();
+fn extract_forwarded_client_ip(headers: &HeaderMap, trusted_proxies: &[String]) -> Option<IpAddr> {
+    let mut parsed_ips: Vec<IpAddr> = Vec::new();
+    for val in headers.get_all("x-forwarded-for") {
+        let Ok(raw) = val.to_str() else {
+            continue;
+        };
+        for part in raw.split(',') {
+            let trimmed = part.trim();
+            if let Ok(ip) = trimmed.parse::<IpAddr>() {
+                parsed_ips.push(canonicalize_ip(ip));
+            }
+        }
+    }
+    if parsed_ips.is_empty() {
+        return None;
+    }
+    // Walk right-to-left (proxy-appended order) and pick the rightmost non-trusted IP
+    // to prevent client-supplied X-Forwarded-For prefix spoofing.
+    parsed_ips
+        .iter()
+        .rev()
+        .copied()
+        .find(|ip| !is_ip_trusted(*ip, trusted_proxies))
+        .or_else(|| parsed_ips.first().copied())
+}
+
+fn extract_origin_host_port(origin_hdr: &str) -> Option<(String, Option<u16>, Option<u16>)> {
+    let trimmed = origin_hdr.trim();
     if trimmed.is_empty() {
         return None;
     }
-    format!("http://{trimmed}")
-        .parse::<axum::http::Uri>()
-        .ok()
-        .and_then(|uri| uri.host().map(str::to_ascii_lowercase))
+    let uri = trimmed.parse::<axum::http::Uri>().ok()?;
+    let default_port = match uri.scheme_str()?.to_ascii_lowercase().as_str() {
+        "http" => Some(80),
+        "https" => Some(443),
+        _ => return None,
+    };
+    let auth = uri.authority()?;
+    if auth.as_str().contains('@') {
+        return None;
+    }
+    if uri.query().is_some() || !matches!(uri.path(), "" | "/") {
+        return None;
+    }
+    Some((
+        auth.host().to_ascii_lowercase(),
+        auth.port_u16(),
+        default_port,
+    ))
+}
+
+fn extract_host_port(host_hdr: &str) -> Option<(String, Option<u16>)> {
+    let trimmed = host_hdr.trim();
+    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('@') {
+        return None;
+    }
+    let auth = trimmed.parse::<axum::http::uri::Authority>().ok()?;
+    Some((auth.host().to_ascii_lowercase(), auth.port_u16()))
 }
 
 fn validate_cookie_csrf(
@@ -279,30 +332,38 @@ fn validate_cookie_csrf(
         return Ok(());
     }
 
-    if let Some(sfs) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok())
-        && sfs.trim().eq_ignore_ascii_case("cross-site")
-    {
-        return Err("Cross-site state-changing request rejected");
+    let mut has_verified_origin_signal = false;
+
+    if let Some(sfs_val) = headers.get("sec-fetch-site") {
+        let sfs = sfs_val
+            .to_str()
+            .map_err(|_| "Malformed Sec-Fetch-Site header on state-changing request")?
+            .trim();
+        if !sfs.eq_ignore_ascii_case("same-origin") && !sfs.eq_ignore_ascii_case("none") {
+            return Err("Cross-origin state-changing request rejected");
+        }
+        has_verified_origin_signal = true;
     }
 
     if let Some(origin_val) = headers.get(header::ORIGIN) {
         let origin_str = origin_val
             .to_str()
             .map_err(|_| "Malformed Origin header on state-changing request")?;
-        let origin_host = origin_str
-            .trim()
-            .parse::<axum::http::Uri>()
-            .ok()
-            .and_then(|u| u.host().map(str::to_ascii_lowercase))
+        let (origin_host, origin_port, default_port) = extract_origin_host_port(origin_str)
             .ok_or("Invalid Origin header on state-changing request")?;
-        let host_only = headers
+        let (host, host_port) = headers
             .get(header::HOST)
             .and_then(|v| v.to_str().ok())
-            .and_then(extract_host_only)
+            .and_then(extract_host_port)
             .ok_or("Missing or invalid Host header for Origin validation")?;
-        if origin_host != host_only {
-            return Err("CSRF check failed: Origin host does not match Host");
+        if origin_host != host || origin_port.or(default_port) != host_port.or(default_port) {
+            return Err("CSRF check failed: Origin authority does not match Host");
         }
+        has_verified_origin_signal = true;
+    }
+
+    if !has_verified_origin_signal {
+        return Err("Missing Origin or Sec-Fetch-Site header on state-changing request");
     }
 
     Ok(())
@@ -328,12 +389,21 @@ pub async fn pbac_middleware(
     mut req: Request,
     next: Next,
 ) -> Response {
-    let client_ip = req
+    let peer_ip = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ci| canonicalize_ip(ci.0.ip()))
         .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
 
+    let peer_is_trusted = is_ip_trusted(peer_ip, &ctx.config.auth.proxy.trusted_proxies);
+    let client_ip = if peer_is_trusted {
+        extract_forwarded_client_ip(req.headers(), &ctx.config.auth.proxy.trusted_proxies)
+            .unwrap_or(peer_ip)
+    } else {
+        peer_ip
+    };
+
+    let peer_ip_str = peer_ip.to_string();
     let client_ip_str = client_ip.to_string();
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
@@ -351,10 +421,10 @@ pub async fn pbac_middleware(
             let has_identity_header = req.headers().contains_key(user_hdr_name.as_str())
                 || req.headers().contains_key(groups_hdr_name.as_str());
 
-            if !is_ip_trusted(client_ip, &ctx.config.auth.proxy.trusted_proxies) {
+            if !peer_is_trusted {
                 if has_identity_header {
                     warn!(
-                        peer_ip = %client_ip_str,
+                        peer_ip = %peer_ip_str,
                         path = %path,
                         "Rejected proxy identity header from untrusted peer IP"
                     );
@@ -423,14 +493,16 @@ pub async fn pbac_middleware(
     };
 
     if user.authenticated
-        && user.auth_method == "session"
+        && matches!(user.auth_method.as_str(), "session" | "proxy")
         && let Err(reason) = validate_cookie_csrf(req.headers(), req.method())
     {
         warn!(
-            peer_ip = %client_ip_str,
+            peer_ip = %peer_ip_str,
+            client_ip = %client_ip_str,
+            auth_method = %user.auth_method,
             path = %path,
             reason = %reason,
-            "Rejected potentially forged cookie-authenticated request"
+            "Rejected potentially forged state-changing request"
         );
         return apply_security_headers(
             (StatusCode::FORBIDDEN, Json(json!({ "error": reason }))).into_response(),
@@ -474,6 +546,7 @@ pub async fn pbac_middleware(
 
     req.extensions_mut().insert(AuthenticatedUser(user));
     req.extensions_mut().insert(ClientIpAddress(client_ip_str));
+    req.extensions_mut().insert(PeerIpAddress(peer_ip));
 
     apply_security_headers(next.run(req).await)
 }
@@ -534,6 +607,189 @@ mod tests {
             HeaderValue::from_static("http://localhost:3000"),
         );
         assert!(validate_cookie_csrf(&same_origin, &Method::POST).is_ok());
+    }
+
+    #[test]
+    fn test_validate_cookie_csrf_enforces_port_same_site_and_fail_closed() {
+        // Different port on localhost + Sec-Fetch-Site: same-site -> rejected
+        let mut port_mismatch = HeaderMap::new();
+        port_mismatch.insert(header::HOST, HeaderValue::from_static("localhost:8088"));
+        port_mismatch.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://localhost:9999"),
+        );
+        port_mismatch.insert("sec-fetch-site", HeaderValue::from_static("same-site"));
+        assert!(validate_cookie_csrf(&port_mismatch, &Method::POST).is_err());
+
+        // Different port alone (even with same-origin Sec-Fetch-Site) -> rejected
+        let mut port_only_mismatch = HeaderMap::new();
+        port_only_mismatch.insert(header::HOST, HeaderValue::from_static("localhost:8088"));
+        port_only_mismatch.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://localhost:9999"),
+        );
+        port_only_mismatch.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
+        assert!(validate_cookie_csrf(&port_only_mismatch, &Method::POST).is_err());
+
+        // Sec-Fetch-Site: same-site alone -> rejected
+        let mut same_site_only = HeaderMap::new();
+        same_site_only.insert("sec-fetch-site", HeaderValue::from_static("same-site"));
+        assert!(validate_cookie_csrf(&same_site_only, &Method::POST).is_err());
+
+        // Neither Origin nor Sec-Fetch-Site -> fail-closed (rejected)
+        let empty = HeaderMap::new();
+        assert!(validate_cookie_csrf(&empty, &Method::POST).is_err());
+
+        // Sec-Fetch-Site: same-origin or none without Origin -> allowed
+        let mut sfs_same_origin = HeaderMap::new();
+        sfs_same_origin.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
+        assert!(validate_cookie_csrf(&sfs_same_origin, &Method::POST).is_ok());
+
+        let mut sfs_none = HeaderMap::new();
+        sfs_none.insert("sec-fetch-site", HeaderValue::from_static("none"));
+        assert!(validate_cookie_csrf(&sfs_none, &Method::POST).is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_proxy_auth_enforces_csrf_on_state_changing_requests() {
+        use axum::body::Body;
+        use axum::extract::ConnectInfo;
+        use axum::http::{Request, StatusCode};
+        use dtnpm_core::config::{AuthMode, HamConfig, ProxyAuthConfig};
+        use std::net::SocketAddr;
+
+        let mut cfg = HamConfig::default();
+        cfg.auth.mode = AuthMode::Proxy;
+        cfg.auth.admin_users = vec!["alice".to_string()];
+        cfg.auth.proxy = ProxyAuthConfig {
+            header_user: "Remote-User".to_string(),
+            header_groups: "Remote-Groups".to_string(),
+            trusted_proxies: vec!["127.0.0.1/32".to_string()],
+        };
+
+        let srv = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg)
+            .build()
+            .await
+            .expect("test server");
+
+        let peer: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+
+        // Cross-site POST in Proxy mode -> 403 FORBIDDEN
+        let mut cross_req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/bundles")
+            .header("Remote-User", "alice")
+            .header("Sec-Fetch-Site", "cross-site")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"destination":"dtn://peer/chat","payload":"hi"}"#,
+            ))
+            .unwrap();
+        cross_req.extensions_mut().insert(ConnectInfo(peer));
+        let cross_resp = srv.oneshot(cross_req).await;
+        assert_eq!(cross_resp.status(), StatusCode::FORBIDDEN);
+
+        // Missing Origin and Sec-Fetch-Site in Proxy mode -> 403 FORBIDDEN (fail-closed)
+        let mut missing_req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/bundles")
+            .header("Remote-User", "alice")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"destination":"dtn://peer/chat","payload":"hi"}"#,
+            ))
+            .unwrap();
+        missing_req.extensions_mut().insert(ConnectInfo(peer));
+        let missing_resp = srv.oneshot(missing_req).await;
+        assert_eq!(missing_resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn test_x_forwarded_for_rate_limiting_only_from_trusted_proxies() {
+        use axum::body::Body;
+        use axum::extract::ConnectInfo;
+        use axum::http::{Request, StatusCode};
+        use dtnpm_core::config::{AuthMode, HamConfig};
+        use serde_json::json;
+        use std::net::SocketAddr;
+
+        let mut cfg = HamConfig::default();
+        cfg.auth.mode = AuthMode::Local;
+        cfg.auth.proxy.trusted_proxies = vec!["127.0.0.1/32".to_string()];
+
+        let srv = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg)
+            .build()
+            .await
+            .expect("test server");
+        srv.ctx
+            .internal_storage
+            .upsert_iam_user("op1", "CorrectPass!2026", "Operator")
+            .expect("seed user");
+
+        let trusted_peer: SocketAddr = "127.0.0.1:41001".parse().unwrap();
+
+        // 1. From trusted proxy 127.0.0.1: X-Forwarded-For 203.0.113.10 is used as client_ip
+        for attempt in 1..=6 {
+            let mut req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::from(
+                    json!({ "username": "op1", "password": "wrong" }).to_string(),
+                ))
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(trusted_peer));
+            let resp = srv.oneshot(req).await;
+            if attempt < 6 {
+                assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+            } else {
+                assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+            }
+        }
+
+        // Another client behind the same trusted proxy (203.0.113.11) is NOT blocked
+        let mut other_client = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-forwarded-for", "203.0.113.11")
+            .body(Body::from(
+                json!({ "username": "op1", "password": "wrong" }).to_string(),
+            ))
+            .unwrap();
+        other_client
+            .extensions_mut()
+            .insert(ConnectInfo(trusted_peer));
+        let other_resp = srv.oneshot(other_client).await;
+        assert_eq!(other_resp.status(), StatusCode::UNAUTHORIZED);
+
+        // 2. From untrusted peer 198.51.100.55: rotating X-Forwarded-For MUST be ignored
+        let untrusted_peer: SocketAddr = "198.51.100.55:42000".parse().unwrap();
+        for attempt in 1..=6 {
+            let mut req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-forwarded-for", format!("203.0.113.{}", 50 + attempt))
+                .body(Body::from(
+                    json!({ "username": "op1", "password": "wrong" }).to_string(),
+                ))
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(untrusted_peer));
+            let resp = srv.oneshot(req).await;
+            if attempt < 6 {
+                assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+            } else {
+                assert_eq!(
+                    resp.status(),
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Untrusted peer must be rate-limited by peer IP, ignoring X-Forwarded-For"
+                );
+            }
+        }
     }
 
     #[test]

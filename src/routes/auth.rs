@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::auth::{
-    AuthenticatedUser, ClientIpAddress, SESSION_COOKIE_NAME, extract_session_cookie,
+    AuthenticatedUser, ClientIpAddress, PeerIpAddress, SESSION_COOKIE_NAME, extract_session_cookie,
 };
 use crate::context::ModuleContext;
 
@@ -67,11 +67,16 @@ pub async fn get_me(
     Json(build_auth_me(&ctx, &user, &client_ip))
 }
 
-fn is_https_request(ctx: &ModuleContext, headers: &HeaderMap, client_ip: &str) -> bool {
+fn is_https_request(
+    ctx: &ModuleContext,
+    headers: &HeaderMap,
+    peer_ip: Option<std::net::IpAddr>,
+    fallback_ip: &str,
+) -> bool {
     if ctx.config.tls.enabled {
         return true;
     }
-    let Ok(peer_ip) = client_ip.parse::<std::net::IpAddr>() else {
+    let Some(peer_ip) = peer_ip.or_else(|| fallback_ip.parse::<std::net::IpAddr>().ok()) else {
         return false;
     };
     if !crate::auth::is_ip_trusted(peer_ip, &ctx.config.auth.proxy.trusted_proxies) {
@@ -88,6 +93,7 @@ pub async fn login(
     State(ctx): State<ModuleContext>,
     headers: HeaderMap,
     client_ip_ext: Option<Extension<ClientIpAddress>>,
+    peer_ip_ext: Option<Extension<PeerIpAddress>>,
     Json(req): Json<LoginRequest>,
 ) -> Response {
     if ctx.config.auth.mode != AuthMode::Local {
@@ -117,10 +123,43 @@ pub async fn login(
         return resp;
     }
 
-    match ctx
-        .internal_storage
-        .verify_iam_user_password(&req.username, req.password.expose_secret())
+    let permit = match ctx.login_verify_semaphore.clone().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => {
+            let mut resp = (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(
+                    json!({ "error": "Too many concurrent login requests; please retry shortly" }),
+                ),
+            )
+                .into_response();
+            resp.headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+            return resp;
+        }
+    };
+
+    let storage = ctx.internal_storage.clone();
+    let username = req.username.clone();
+    let password = req.password;
+    let verify_result = match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        storage.verify_iam_user_password(&username, password.expose_secret())
+    })
+    .await
     {
+        Ok(res) => res,
+        Err(e) => {
+            tracing::error!("Login password verification task failed: {e}");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Internal authentication error" })),
+            )
+                .into_response();
+        }
+    };
+
+    match verify_result {
         Ok(Some(user_rec)) => {
             ctx.login_rate_limiter.record_success(&client_ip);
             let ttl_secs = parse_duration_secs(&ctx.config.auth.session_ttl);
@@ -137,15 +176,17 @@ pub async fn login(
             ) {
                 Ok(s) => s,
                 Err(e) => {
+                    tracing::error!("Failed to create IAM session: {e}");
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(json!({ "error": format!("Failed to create session: {e}") })),
+                        Json(json!({ "error": "Failed to create session" })),
                     )
                         .into_response();
                 }
             };
 
-            let secure_attr = if is_https_request(&ctx, &headers, &client_ip) {
+            let peer_ip = peer_ip_ext.map(|Extension(PeerIpAddress(ip))| ip);
+            let secure_attr = if is_https_request(&ctx, &headers, peer_ip, &client_ip) {
                 "; Secure"
             } else {
                 ""
@@ -176,11 +217,14 @@ pub async fn login(
             )
                 .into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Authentication check error: {e}") })),
-        )
-            .into_response(),
+        Err(e) => {
+            tracing::error!("Authentication check error: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Internal authentication error" })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -189,6 +233,7 @@ pub async fn logout(
     State(ctx): State<ModuleContext>,
     headers: HeaderMap,
     client_ip_ext: Option<Extension<ClientIpAddress>>,
+    peer_ip_ext: Option<Extension<PeerIpAddress>>,
 ) -> Response {
     if let Some(session_id) = extract_session_cookie(&headers) {
         let _ = ctx
@@ -200,7 +245,8 @@ pub async fn logout(
         Some(Extension(ClientIpAddress(ip))) => ip,
         None => "127.0.0.1".to_string(),
     };
-    let secure_attr = if is_https_request(&ctx, &headers, &client_ip) {
+    let peer_ip = peer_ip_ext.map(|Extension(PeerIpAddress(ip))| ip);
+    let secure_attr = if is_https_request(&ctx, &headers, peer_ip, &client_ip) {
         "; Secure"
     } else {
         ""
@@ -230,5 +276,77 @@ mod tests {
         let dbg = format!("{req:?}");
         assert!(!dbg.contains("top-secret-password-42"));
         assert!(dbg.contains("REDACTED"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn test_login_runs_in_spawn_blocking_and_enforces_max_concurrent_logins() {
+        use axum::body::Body;
+        use axum::extract::ConnectInfo;
+        use axum::http::{Method, Request, StatusCode, header};
+        use dtnpm_core::config::{AuthMode, HamConfig, WebConfig};
+        use serde_json::json;
+        use std::net::SocketAddr;
+
+        let mut cfg = HamConfig::default();
+        cfg.auth.mode = AuthMode::Local;
+        cfg.web = Some(WebConfig {
+            max_concurrent_logins: 1,
+            ..Default::default()
+        });
+
+        let srv = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg)
+            .build()
+            .await
+            .expect("test server");
+        srv.ctx
+            .internal_storage
+            .upsert_iam_user("op1", "StrongPass!2026", "Operator")
+            .expect("seed user");
+
+        let mk_req = |octet: u8| {
+            let mut req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "username": "op1", "password": "StrongPass!2026" }).to_string(),
+                ))
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(SocketAddr::from((
+                [198, 51, 100, octet],
+                41000,
+            ))));
+            req
+        };
+
+        // On a current_thread runtime, if Argon2id runs via spawn_blocking with max_concurrent_logins=1,
+        // the first login yields while hashing on the blocking pool, allowing the second concurrent
+        // login to hit the saturated semaphore and immediately receive 429 TOO_MANY_REQUESTS.
+        let (r1, r2) = tokio::join!(srv.oneshot(mk_req(10)), srv.oneshot(mk_req(11)));
+        let statuses = [r1.status(), r2.status()];
+        assert!(
+            statuses.contains(&StatusCode::OK),
+            "expected one login to succeed, got {statuses:?}"
+        );
+        assert!(
+            statuses.contains(&StatusCode::TOO_MANY_REQUESTS),
+            "expected concurrent login over max_concurrent_logins=1 to return 429, got {statuses:?}"
+        );
+
+        // Deterministic semaphore saturation check: holding the only permit forces 429,
+        // and dropping it restores normal login execution.
+        let held = srv
+            .ctx
+            .login_verify_semaphore
+            .clone()
+            .try_acquire_owned()
+            .expect("single permit must be available after previous login finished");
+        let saturated_resp = srv.oneshot(mk_req(12)).await;
+        assert_eq!(saturated_resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        drop(held);
+
+        let recovered_resp = srv.oneshot(mk_req(13)).await;
+        assert_eq!(recovered_resp.status(), StatusCode::OK);
     }
 }

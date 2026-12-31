@@ -35,6 +35,8 @@ pub struct ModuleContext {
     pub keystore: Arc<DirectionalKeyStore>,
     pub policy_engine: Arc<PolicyEngine>,
     pub login_rate_limiter: Arc<LoginRateLimiter>,
+    pub login_verify_semaphore: Arc<tokio::sync::Semaphore>,
+    pub sse_semaphore: Arc<tokio::sync::Semaphore>,
     pub capabilities: Arc<Vec<ModuleDescriptor>>,
     pub voice_capabilities: Arc<VoiceCodecCapabilities>,
     pub atlas_directory: Option<Arc<AtlasDirectory>>,
@@ -79,6 +81,18 @@ impl ModuleContext {
             }
         };
         let login_rate_limiter = Arc::new(LoginRateLimiter::new());
+        let max_concurrent_logins = config
+            .web
+            .as_ref()
+            .map_or(4, |w| w.max_concurrent_logins)
+            .max(1);
+        let login_verify_semaphore = Arc::new(tokio::sync::Semaphore::new(max_concurrent_logins));
+        let max_sse_connections = config
+            .web
+            .as_ref()
+            .map_or(64, |w| w.max_sse_connections)
+            .max(1);
+        let sse_semaphore = Arc::new(tokio::sync::Semaphore::new(max_sse_connections));
         Self {
             config,
             bpa,
@@ -92,6 +106,8 @@ impl ModuleContext {
             keystore,
             policy_engine,
             login_rate_limiter,
+            login_verify_semaphore,
+            sse_semaphore,
             capabilities: Arc::new(Vec::new()),
             voice_capabilities: Arc::new(detect_voice_capabilities()),
             atlas_directory: None,
