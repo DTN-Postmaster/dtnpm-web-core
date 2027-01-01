@@ -16,6 +16,16 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use bytes::Bytes;
+use dtnpm_core::SecretString;
+use serde::Deserialize;
+
+/// Deserializes a JSON string directly into a zeroized [`SecretString`].
+pub(crate) fn deserialize_secret_string<'de, D>(deserializer: D) -> Result<SecretString, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(SecretString::from)
+}
 
 /// Prepares common headers for serving payload data (Content-Type, Content-Disposition, CSP, etc.).
 fn prepare_payload_headers(
@@ -177,30 +187,68 @@ pub fn serve_payload_with_range(
     (StatusCode::OK, headers, Body::from(bytes)).into_response()
 }
 
-/// Streams an arbitrary byte slice of a file from disk with O(1) memory footprint and full HTTP Range support.
-pub async fn serve_payload_file_slice_with_range(
+async fn open_regular_tokio_file(
     path: &std::path::Path,
+) -> Result<(tokio::fs::File, u64), Box<Response>> {
+    let path_owned = path.to_path_buf();
+    let opened = tokio::task::spawn_blocking(move || {
+        let std_file = dtnpm_core::secure_fs::open_regular_nofollow(&path_owned)?;
+        let len = std_file.metadata()?.len();
+        Ok::<_, std::io::Error>((std_file, len))
+    })
+    .await;
+
+    match opened {
+        Ok(Ok((std_file, len))) => Ok((tokio::fs::File::from_std(std_file), len)),
+        Ok(Err(e)) => {
+            tracing::error!(path = %path.display(), "Failed to open payload file: {e}");
+            Err(Box::new(
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "Failed to access payload file" })),
+                )
+                    .into_response(),
+            ))
+        }
+        Err(e) => {
+            tracing::error!(path = %path.display(), "Payload file open task failed: {e}");
+            Err(Box::new(
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "Internal server error" })),
+                )
+                    .into_response(),
+            ))
+        }
+    }
+}
+
+struct OpenedPayloadSlice<'a> {
+    path: &'a std::path::Path,
     slice_offset: u64,
     slice_len: u64,
-    raw_mime: &str,
-    filename: &str,
+    raw_mime: &'a str,
+    filename: &'a str,
     is_download: bool,
+}
+
+async fn serve_opened_payload_file_slice_with_range(
+    mut file: tokio::fs::File,
+    spec: OpenedPayloadSlice<'_>,
     req_headers: &HeaderMap,
 ) -> Response {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     use tokio_util::io::ReaderStream;
 
+    let OpenedPayloadSlice {
+        path,
+        slice_offset,
+        slice_len,
+        raw_mime,
+        filename,
+        is_download,
+    } = spec;
     let total_len = slice_len;
-    let mut file = match tokio::fs::File::open(path).await {
-        Ok(f) => f,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": e.to_string() })),
-            )
-                .into_response();
-        }
-    };
 
     // Probe first 64 bytes of the slice for Ogg Opus MIME refinement or Codec 2 on-the-fly WAV decode
     let mut mime_type = raw_mime.to_string();
@@ -259,9 +307,10 @@ pub async fn serve_payload_file_slice_with_range(
 
                 let physical_start = slice_offset.saturating_add(start);
                 if let Err(e) = file.seek(std::io::SeekFrom::Start(physical_start)).await {
+                    tracing::error!(path = %path.display(), "Failed to seek payload file for range: {e}");
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(serde_json::json!({ "error": e.to_string() })),
+                        Json(serde_json::json!({ "error": "Failed to read payload file" })),
                     )
                         .into_response();
                 }
@@ -285,15 +334,45 @@ pub async fn serve_payload_file_slice_with_range(
 
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(total_len));
     if let Err(e) = file.seek(std::io::SeekFrom::Start(slice_offset)).await {
+        tracing::error!(path = %path.display(), "Failed to seek payload file: {e}");
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
+            Json(serde_json::json!({ "error": "Failed to read payload file" })),
         )
             .into_response();
     }
     let take = file.take(total_len);
     let stream = ReaderStream::new(take);
     (StatusCode::OK, headers, Body::from_stream(stream)).into_response()
+}
+
+/// Streams an arbitrary byte slice of a file from disk with O(1) memory footprint and full HTTP Range support.
+pub async fn serve_payload_file_slice_with_range(
+    path: &std::path::Path,
+    slice_offset: u64,
+    slice_len: u64,
+    raw_mime: &str,
+    filename: &str,
+    is_download: bool,
+    req_headers: &HeaderMap,
+) -> Response {
+    let (file, _file_len) = match open_regular_tokio_file(path).await {
+        Ok(opened) => opened,
+        Err(resp) => return *resp,
+    };
+    serve_opened_payload_file_slice_with_range(
+        file,
+        OpenedPayloadSlice {
+            path,
+            slice_offset,
+            slice_len,
+            raw_mime,
+            filename,
+            is_download,
+        },
+        req_headers,
+    )
+    .await
 }
 
 /// Streams an entire file from disk with O(1) memory footprint and full HTTP Range support.
@@ -304,23 +383,20 @@ pub async fn serve_payload_file_with_range(
     is_download: bool,
     req_headers: &HeaderMap,
 ) -> Response {
-    let metadata = match tokio::fs::metadata(path).await {
-        Ok(m) => m,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": e.to_string() })),
-            )
-                .into_response();
-        }
+    let (file, file_len) = match open_regular_tokio_file(path).await {
+        Ok(opened) => opened,
+        Err(resp) => return *resp,
     };
-    serve_payload_file_slice_with_range(
-        path,
-        0,
-        metadata.len(),
-        raw_mime,
-        filename,
-        is_download,
+    serve_opened_payload_file_slice_with_range(
+        file,
+        OpenedPayloadSlice {
+            path,
+            slice_offset: 0,
+            slice_len: file_len,
+            raw_mime,
+            filename,
+            is_download,
+        },
         req_headers,
     )
     .await
@@ -350,5 +426,83 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("inline; filename=\"download.bin\"")
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_serve_payload_file_rejects_symlink_and_fifo_without_leaking_paths() {
+        use super::serve_payload_file_with_range;
+        use axum::http::{HeaderMap, StatusCode};
+        use std::time::Duration;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dir_str = dir.path().to_string_lossy().to_string();
+
+        // 1. Symlink to a real regular file must be rejected without leaking the system path
+        let target_path = dir.path().join("secret_target.txt");
+        let link_path = dir.path().join("payload_link.txt");
+        std::fs::write(&target_path, b"sensitive-content").expect("write target");
+        std::os::unix::fs::symlink(&target_path, &link_path).expect("create symlink");
+
+        let headers = HeaderMap::new();
+        let sym_resp =
+            serve_payload_file_with_range(&link_path, "text/plain", "link.txt", false, &headers)
+                .await;
+        assert_eq!(
+            sym_resp.status(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "symlink payload must be rejected"
+        );
+        let sym_body = axum::body::to_bytes(sym_resp.into_body(), 64 * 1024)
+            .await
+            .expect("read symlink error body");
+        let sym_text = String::from_utf8_lossy(&sym_body);
+        assert!(
+            !sym_text.contains(&dir_str) && !sym_text.contains("payload_link.txt"),
+            "error JSON leaked filesystem path: {sym_text}"
+        );
+
+        // 2. FIFO must be rejected immediately without blocking and without leaking the path
+        let fifo_path = dir.path().join("trap.fifo");
+        let mkfifo_status = std::process::Command::new("mkfifo")
+            .arg(&fifo_path)
+            .status()
+            .expect("invoke mkfifo");
+        assert!(mkfifo_status.success(), "mkfifo failed");
+
+        let fifo_resp = tokio::time::timeout(
+            Duration::from_secs(2),
+            serve_payload_file_with_range(&fifo_path, "text/plain", "trap.fifo", false, &headers),
+        )
+        .await
+        .expect("serve_payload_file_with_range blocked on FIFO");
+        assert_eq!(
+            fifo_resp.status(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "FIFO payload must be rejected"
+        );
+        let fifo_body = axum::body::to_bytes(fifo_resp.into_body(), 64 * 1024)
+            .await
+            .expect("read fifo error body");
+        let fifo_text = String::from_utf8_lossy(&fifo_body);
+        assert!(
+            !fifo_text.contains(&dir_str) && !fifo_text.contains("trap.fifo"),
+            "error JSON leaked filesystem path: {fifo_text}"
+        );
+
+        // 3. Regular file still succeeds normally
+        let ok_resp = serve_payload_file_with_range(
+            &target_path,
+            "text/plain",
+            "secret_target.txt",
+            false,
+            &headers,
+        )
+        .await;
+        assert_eq!(ok_resp.status(), StatusCode::OK);
+        let ok_body = axum::body::to_bytes(ok_resp.into_body(), 64 * 1024)
+            .await
+            .expect("read regular body");
+        assert_eq!(&ok_body[..], b"sensitive-content");
     }
 }

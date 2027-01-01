@@ -126,6 +126,7 @@ async fn test_scenarios_2_3_proxy_operator_and_admin_roles() {
                 .uri("/api/chat/v1/messages")
                 .header("Remote-User", "f4abc")
                 .header("Remote-Groups", "users")
+                .header("Sec-Fetch-Site", "same-origin")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -140,6 +141,7 @@ async fn test_scenarios_2_3_proxy_operator_and_admin_roles() {
                 .uri("/api/v1/bundles/inject")
                 .header("Remote-User", "f4abc")
                 .header("Remote-Groups", "users")
+                .header("Sec-Fetch-Site", "same-origin")
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
                     json!({
@@ -169,6 +171,7 @@ async fn test_scenarios_2_3_proxy_operator_and_admin_roles() {
                     .uri(uri)
                     .header("Remote-User", "f4abc")
                     .header("Remote-Groups", "users")
+                    .header("Sec-Fetch-Site", "same-origin")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -208,6 +211,7 @@ async fn test_scenarios_2_3_proxy_operator_and_admin_roles() {
                 .uri("/api/chat/v1/admin_only")
                 .header("Remote-User", "f4xyz")
                 .header("Remote-Groups", "dtn_admins")
+                .header("Sec-Fetch-Site", "same-origin")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -221,6 +225,7 @@ async fn test_scenarios_2_3_proxy_operator_and_admin_roles() {
                 .method(Method::DELETE)
                 .uri("/api/chat/v1/admin_only")
                 .header("Remote-User", "f4chief")
+                .header("Sec-Fetch-Site", "same-origin")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -370,6 +375,7 @@ async fn test_scenario_5_local_auth_login_cookies_rate_limit_and_bearer_tokens()
 
     let admin_del_resp = client
         .delete(format!("http://{addr}/api/chat/v1/admin_only"))
+        .header("Sec-Fetch-Site", "same-origin")
         .send()
         .await
         .unwrap();
@@ -378,6 +384,7 @@ async fn test_scenario_5_local_auth_login_cookies_rate_limit_and_bearer_tokens()
     // Logout revokes cookie session
     let logout_resp = client
         .post(format!("http://{addr}/api/v1/auth/logout"))
+        .header("Sec-Fetch-Site", "same-origin")
         .send()
         .await
         .unwrap();
@@ -444,6 +451,7 @@ allow {
                 .uri("/api/chat/v1/admin_only")
                 .header("Remote-User", "f4special")
                 .header("Remote-Groups", "users")
+                .header("Sec-Fetch-Site", "same-origin")
                 .body(Body::empty())
                 .unwrap(),
         )

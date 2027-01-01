@@ -220,11 +220,14 @@ pub async fn delete_heard_entry(
             Json(json!({ "error": "Heard entry not found" })),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Failed to remove heard entry: {e}") })),
-        )
-            .into_response(),
+        Err(e) => {
+            tracing::error!(cla = %cla, callsign = %callsign, "Failed to remove heard entry: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to remove heard entry" })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -330,9 +333,10 @@ pub async fn query_remote_atlas(
         bpa_reg.register_application(svc, app.clone()).await
     };
     if let Err(e) = reg_res {
+        tracing::error!("Failed to register dynamic Atlas query app: {e}");
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Failed to register dynamic query app: {e}") })),
+            Json(json!({ "error": "Failed to initialize Atlas query" })),
         )
             .into_response();
     }

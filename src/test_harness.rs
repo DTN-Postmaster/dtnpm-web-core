@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Method, Request};
-use axum::response::Response;
+use axum::http::{Method, Request, StatusCode};
+use axum::response::{IntoResponse, Response};
 use dtnpm_core::cla_manager::ClaManager;
 use dtnpm_core::config::{HamConfig, WebConfig};
 use dtnpm_core::internal_storage::InternalStorage;
@@ -48,6 +48,7 @@ impl TestServerBuilder {
         config.web = Some(WebConfig {
             address: SocketAddr::from(([127, 0, 0, 1], 0)),
             static_dir: std::path::PathBuf::from("ui/dist"),
+            ..Default::default()
         });
         Self {
             config,
@@ -158,36 +159,41 @@ pub struct TestServer {
 impl TestServer {
     /// Executes an Axum [`Request`] directly in-memory via `tower::ServiceExt::oneshot`.
     pub async fn oneshot(&self, req: Request<Body>) -> Response {
-        self.router
-            .clone()
-            .oneshot(req)
-            .await
-            .expect("infallible router response")
+        let Ok(resp) = self.router.clone().oneshot(req).await;
+        resp
     }
 
     /// Performs an in-memory `GET` request.
     pub async fn get(&self, uri: &str) -> Response {
-        self.oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri(uri)
-                .body(Body::empty())
-                .expect("valid GET test request"),
-        )
-        .await
+        match Request::builder()
+            .method(Method::GET)
+            .uri(uri)
+            .body(Body::empty())
+        {
+            Ok(req) => self.oneshot(req).await,
+            Err(e) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Invalid test GET request: {e}"),
+            )
+                .into_response(),
+        }
     }
 
     /// Performs an in-memory `POST` request with a JSON body.
     pub async fn post_json(&self, uri: &str, body: serde_json::Value) -> Response {
-        self.oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri(uri)
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string()))
-                .expect("valid POST test request"),
-        )
-        .await
+        match Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(axum::http::header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+        {
+            Ok(req) => self.oneshot(req).await,
+            Err(e) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Invalid test POST request: {e}"),
+            )
+                .into_response(),
+        }
     }
 
     /// Binds an ephemeral local TCP port (`127.0.0.1:0`) and serves requests until dropped.

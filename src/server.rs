@@ -16,7 +16,14 @@ use crate::audio::VoiceCodecCapabilities;
 use crate::context::ModuleContext;
 use crate::module::{ModuleDescriptor, WebModule};
 use crate::routes;
+use dtnpm_core::ExposeSecret;
 use dtnpm_core::config::{AuthConfig, AuthMode};
+use dtnpm_core::secure_fs::{open_regular_nofollow, read_secret_file};
+
+/// Maximum TLS certificate chain PEM size accepted from disk (1 MiB).
+const MAX_TLS_CERT_BYTES: u64 = 1024 * 1024;
+/// Maximum TLS private key PEM size accepted from disk (64 KiB).
+const MAX_TLS_KEY_BYTES: u64 = 64 * 1024;
 
 /// Backwards-compatible alias for handler state type.
 pub type AppState = ModuleContext;
@@ -276,6 +283,37 @@ pub fn create_router(ctx: ModuleContext, modules: Vec<Arc<dyn WebModule>>) -> Ro
         .layer(cors)
 }
 
+fn read_bounded_regular_bytes(path: &std::path::Path, max_bytes: u64) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+
+    let file = open_regular_nofollow(path)
+        .map_err(|e| anyhow::anyhow!("Failed to open {}: {e}", path.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| anyhow::anyhow!("Failed to inspect {}: {e}", path.display()))?;
+    if meta.len() > max_bytes {
+        anyhow::bail!(
+            "File '{}' exceeds maximum allowed size of {} bytes",
+            path.display(),
+            max_bytes
+        );
+    }
+
+    let mut buf = Vec::new();
+    let limit = max_bytes.saturating_add(1);
+    file.take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|e| anyhow::anyhow!("Failed to read {}: {e}", path.display()))?;
+    if (buf.len() as u64) > max_bytes {
+        anyhow::bail!(
+            "File '{}' exceeds maximum allowed size of {} bytes",
+            path.display(),
+            max_bytes
+        );
+    }
+    Ok(buf)
+}
+
 fn load_tls_acceptor(
     cert_path: &std::path::Path,
     key_path: &std::path::Path,
@@ -283,16 +321,19 @@ fn load_tls_acceptor(
     use rustls_pki_types::pem::PemObject;
     use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
-    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(cert_path)
-        .map_err(|e| anyhow::anyhow!("Failed to read TLS cert {}: {e}", cert_path.display()))?
+    let cert_bytes = read_bounded_regular_bytes(cert_path, MAX_TLS_CERT_BYTES)
+        .map_err(|e| anyhow::anyhow!("Failed to read TLS cert {}: {e}", cert_path.display()))?;
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&cert_bytes)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| anyhow::anyhow!("Invalid TLS cert PEM {}: {e}", cert_path.display()))?;
     if certs.is_empty() {
         anyhow::bail!("No certificates found in {}", cert_path.display());
     }
 
-    let key = PrivateKeyDer::from_pem_file(key_path)
+    let key_pem = read_secret_file(key_path, MAX_TLS_KEY_BYTES)
         .map_err(|e| anyhow::anyhow!("Failed to read TLS key {}: {e}", key_path.display()))?;
+    let key = PrivateKeyDer::from_pem_slice(key_pem.expose_secret().as_bytes())
+        .map_err(|e| anyhow::anyhow!("Invalid TLS key PEM {}: {e}", key_path.display()))?;
 
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut tls_config = rustls::ServerConfig::builder_with_provider(provider)
@@ -332,6 +373,19 @@ pub async fn start_web_server(
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     validate_web_auth_exposure(&ctx.config.auth, listen_addr)?;
     let tls_cfg = ctx.config.tls.clone();
+    let max_tls_connections = ctx
+        .config
+        .web
+        .as_ref()
+        .map_or(256, |w| w.max_tls_connections)
+        .max(1);
+    let tls_handshake_timeout = std::time::Duration::from_secs(
+        ctx.config
+            .web
+            .as_ref()
+            .map_or(10, |w| w.tls_handshake_timeout_secs)
+            .max(1),
+    );
     let app = create_router(ctx, modules);
     let listener = tokio::net::TcpListener::bind(listen_addr).await?;
 
@@ -343,20 +397,47 @@ pub async fn start_web_server(
             anyhow::anyhow!("[tls] enabled = true requires [tls].key_path to be configured")
         })?;
         let acceptor = load_tls_acceptor(cert_path, key_path)?;
-        info!("Axum HTTPS (TLS) web server listening on https://{listen_addr}");
+        let tls_semaphore = Arc::new(tokio::sync::Semaphore::new(max_tls_connections));
+        info!(
+            max_tls_connections,
+            tls_handshake_timeout_secs = tls_handshake_timeout.as_secs(),
+            "Axum HTTPS (TLS) web server listening on https://{listen_addr}"
+        );
 
         let handle = tokio::spawn(async move {
             loop {
                 match listener.accept().await {
                     Ok((stream, peer_addr)) => {
+                        let Ok(permit) = tls_semaphore.clone().try_acquire_owned() else {
+                            tracing::warn!(
+                                peer = %peer_addr,
+                                max_tls_connections,
+                                "TLS connection limit reached; dropping excess connection"
+                            );
+                            drop(stream);
+                            continue;
+                        };
                         let _ = stream.set_nodelay(true);
                         let acceptor = acceptor.clone();
                         let app_clone = app.clone();
                         tokio::spawn(async move {
-                            let tls_stream = match acceptor.accept(stream).await {
-                                Ok(s) => s,
-                                Err(e) => {
+                            let _permit = permit;
+                            let tls_stream = match tokio::time::timeout(
+                                tls_handshake_timeout,
+                                acceptor.accept(stream),
+                            )
+                            .await
+                            {
+                                Ok(Ok(s)) => s,
+                                Ok(Err(e)) => {
                                     tracing::debug!("TLS handshake error from {peer_addr}: {e}");
+                                    return;
+                                }
+                                Err(_) => {
+                                    tracing::debug!(
+                                        "TLS handshake timed out from {peer_addr} after {}s",
+                                        tls_handshake_timeout.as_secs()
+                                    );
                                     return;
                                 }
                             };
@@ -381,6 +462,7 @@ pub async fn start_web_server(
                     }
                     Err(e) => {
                         tracing::error!("TLS accept error: {e}");
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                     }
                 }
             }
@@ -585,6 +667,159 @@ mod tests {
         let handle = start_web_server(srv_proxy.ctx, Vec::new(), "0.0.0.0:0".parse().unwrap())
             .await
             .expect("AuthMode::Proxy on 0.0.0.0:0 must be allowed");
+        handle.abort();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_load_tls_acceptor_rejects_symlinks_and_oversized_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let real_cert = dir.path().join("cert.pem");
+        let real_key = dir.path().join("key.pem");
+        let link_cert = dir.path().join("cert_link.pem");
+        let link_key = dir.path().join("key_link.pem");
+        std::fs::write(&real_cert, b"not-a-valid-cert").expect("write cert");
+        std::fs::write(&real_key, b"not-a-valid-key").expect("write key");
+        std::os::unix::fs::symlink(&real_cert, &link_cert).expect("symlink cert");
+        std::os::unix::fs::symlink(&real_key, &link_key).expect("symlink key");
+
+        let err_cert = load_tls_acceptor(&link_cert, &real_key)
+            .err()
+            .expect("symlink cert must be rejected");
+        assert!(err_cert.to_string().contains("Failed to read TLS cert"));
+
+        let oversized_cert = dir.path().join("huge_cert.pem");
+        std::fs::write(
+            &oversized_cert,
+            vec![b'A'; (MAX_TLS_CERT_BYTES + 16) as usize],
+        )
+        .expect("write huge cert");
+        let err_huge = load_tls_acceptor(&oversized_cert, &real_key)
+            .err()
+            .expect("oversized cert must be rejected");
+        assert!(
+            err_huge
+                .to_string()
+                .contains("exceeds maximum allowed size")
+        );
+
+        // Empty cert fails before key; test key symlink directly via read_secret_file path
+        let fifo_path = dir.path().join("cert.fifo");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo_path)
+            .status()
+            .expect("mkfifo");
+        assert!(status.success());
+        let err_fifo = load_tls_acceptor(&fifo_path, &link_key)
+            .err()
+            .expect("FIFO cert must be rejected without blocking");
+        assert!(err_fifo.to_string().contains("not a regular file"));
+    }
+
+    #[tokio::test]
+    async fn test_tls_handshake_timeout_and_max_connections_cap() {
+        use std::time::{Duration, Instant};
+        use tokio::io::AsyncReadExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cert_path = dir.path().join("cert.pem");
+        let key_path = dir.path().join("key.pem");
+
+        let status = std::process::Command::new("openssl")
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:prime256v1",
+                "-nodes",
+                "-keyout",
+            ])
+            .arg(&key_path)
+            .arg("-out")
+            .arg(&cert_path)
+            .args(["-subj", "/CN=localhost", "-days", "1"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("invoke openssl to generate ephemeral test cert");
+        assert!(status.success(), "openssl cert generation failed");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))
+                .expect("chmod 0600 key");
+        }
+
+        let probe_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind ephemeral port");
+        let listen_addr = probe_listener.local_addr().expect("local addr");
+        drop(probe_listener);
+
+        let mut cfg = dtnpm_core::config::HamConfig::default();
+        cfg.storage.in_memory = true;
+        cfg.auth.mode = AuthMode::None;
+        cfg.tls.enabled = true;
+        cfg.tls.cert_path = Some(cert_path);
+        cfg.tls.key_path = Some(key_path);
+        cfg.web = Some(dtnpm_core::config::WebConfig {
+            address: listen_addr,
+            max_tls_connections: 1,
+            tls_handshake_timeout_secs: 1,
+            ..Default::default()
+        });
+
+        let srv = crate::test_harness::TestServerBuilder::new()
+            .with_config(cfg)
+            .build()
+            .await
+            .expect("build test server");
+
+        let handle = start_web_server(srv.ctx, Vec::new(), listen_addr)
+            .await
+            .expect("start TLS web server");
+
+        // 1. Silent TCP connection must be closed by TLS handshake timeout (~1s)
+        let mut conn1 = tokio::net::TcpStream::connect(listen_addr)
+            .await
+            .expect("connect conn1");
+        let t0 = Instant::now();
+        let mut buf = [0u8; 16];
+        let read_res = tokio::time::timeout(Duration::from_secs(3), conn1.read(&mut buf)).await;
+        let elapsed = t0.elapsed();
+        assert!(
+            read_res.is_ok(),
+            "silent TLS socket was not closed within 3s (missing handshake timeout)"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(700) && elapsed < Duration::from_secs(3),
+            "expected ~1s TLS handshake timeout, got {elapsed:?}"
+        );
+
+        // 2. With max_tls_connections = 1, a second concurrent TCP connection must be rejected
+        // immediately while the first holds the sole permit.
+        let mut conn2 = tokio::net::TcpStream::connect(listen_addr)
+            .await
+            .expect("connect conn2");
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        let mut conn3 = tokio::net::TcpStream::connect(listen_addr)
+            .await
+            .expect("connect conn3");
+        let t_cap = Instant::now();
+        let cap_res = tokio::time::timeout(Duration::from_millis(500), conn3.read(&mut buf)).await;
+        assert!(
+            cap_res.is_ok(),
+            "excess TLS connection over max_tls_connections=1 was not immediately closed (elapsed {:?})",
+            t_cap.elapsed()
+        );
+        // Ensure conn2 itself eventually times out and frees its permit
+        let conn2_res = tokio::time::timeout(Duration::from_secs(3), conn2.read(&mut buf)).await;
+        assert!(conn2_res.is_ok(), "conn2 should time out after ~1s");
+
         handle.abort();
     }
 }

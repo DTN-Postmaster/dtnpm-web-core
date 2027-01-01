@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::ModuleContext as AppState;
 use dtnpm_core::security::{Direction, VerifyPolicy, parse_key_input};
+use dtnpm_core::{ExposeSecret, SecretString};
 
 #[derive(Debug, Deserialize)]
 pub struct UpdatePolicyRequest {
@@ -19,7 +20,8 @@ pub struct UpdatePolicyRequest {
 pub struct AddKeyRequest {
     pub direction: Direction,
     pub pattern: String,
-    pub secret: String,
+    #[serde(deserialize_with = "crate::routes::deserialize_secret_string")]
+    pub secret: SecretString,
     pub label: Option<String>,
 }
 
@@ -46,11 +48,14 @@ pub async fn update_policy(
             )
                 .into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Failed to update policy: {e}") })),
-        )
-            .into_response(),
+        Err(e) => {
+            tracing::error!("Failed to update BPSec verification policy: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to update security policy" })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -74,7 +79,7 @@ pub async fn add_key(
             .into_response();
     }
 
-    let secret_bytes = parse_key_input(&payload.secret);
+    let secret_bytes = parse_key_input(payload.secret.expose_secret());
     if secret_bytes.len() < 16 {
         return (
             StatusCode::BAD_REQUEST,
@@ -98,11 +103,14 @@ pub async fn add_key(
             );
             (StatusCode::CREATED, Json(info)).into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Failed to add key: {e}") })),
-        )
-            .into_response(),
+        Err(e) => {
+            tracing::error!("Failed to add BPSec key: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to add security key" })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -125,10 +133,31 @@ pub async fn delete_key(
             Json(json!({ "error": "Key not found" })),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("Failed to delete key: {e}") })),
+        Err(e) => {
+            tracing::error!(key_id = %id, "Failed to delete BPSec key: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to delete security key" })),
+            )
+                .into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AddKeyRequest;
+    use dtnpm_core::ExposeSecret;
+
+    #[test]
+    fn test_add_key_request_redacts_secret_in_debug() {
+        let req: AddKeyRequest = serde_json::from_str(
+            r#"{"direction":"inbound","pattern":"dtn://peer/*","secret":"bpsec-hmac-super-secret-key"}"#,
         )
-            .into_response(),
+        .expect("deserialize add key request");
+        assert_eq!(req.secret.expose_secret(), "bpsec-hmac-super-secret-key");
+        let dbg = format!("{req:?}");
+        assert!(!dbg.contains("bpsec-hmac-super-secret-key"));
+        assert!(dbg.contains("REDACTED"));
     }
 }
